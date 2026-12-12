@@ -13,8 +13,8 @@
 //      exact wording, in column G ("Raw Input")
 //   5. Re-reads the row and only then replies "ok" to the app
 //
-// The workbook's year is read from its file name (e.g. "2026_Monthly_Expenses"
-// -> 2026), so a copy renamed "2027_Monthly_Expenses" needs no code change.
+// The workbook's year is read from its file name ("2026 Monthly Expenses"
+// -> 2026), so a copy renamed "2027 Monthly Expenses" needs no code change.
 //
 // TO UPDATE AN EXISTING DEPLOYMENT (URL stays the same):
 //   1. Apps Script > select all code in Code.gs > replace with this file > Save
@@ -153,7 +153,7 @@ function getWorkbookYear_() {
   const m = name.match(/(?:^|\D)(20\d\d)(?:\D|$)/);
   if (!m) {
     throw new Error('Cannot tell this workbook\'s year from its name "' + name +
-      '". Put the year in the file name (e.g. 2027_Monthly_Expenses) or set WORKBOOK_YEAR_OVERRIDE.');
+      '". Put the year in the file name (e.g. 2027 Monthly Expenses) or set WORKBOOK_YEAR_OVERRIDE.');
   }
   return Number(m[1]);
 }
@@ -246,36 +246,31 @@ function getReceiptsFolder_(year) {
 
 // ── Chronological row finder ──────────────────────────────────────────────────
 /**
- * Scans column B from FIRST_ENTRY_ROW downward and returns the correct row
- * for inserting a new expense in date order.
+ * Returns the row where a new expense belongs in date order: just before the
+ * first entry with a later date, or after the last used row. Blank rows between
+ * entries and cells that are not dates (notes, typos) are skipped, and dates
+ * from another year (typos such as 2022 for 2026) are ignored for ordering, so
+ * they cannot pull new entries to the wrong place.
  */
 function findInsertionRow_(sheet, expenseDate) {
   const expTime = new Date(expenseDate);
   expTime.setHours(0, 0, 0, 0);
 
-  const colBValues = sheet.getRange('B' + FIRST_ENTRY_ROW + ':B3000').getValues();
-  let   lastFilled = -1;
+  const last = sheet.getLastRow();
+  if (last < FIRST_ENTRY_ROW) return { row: FIRST_ENTRY_ROW, insertMode: false };
 
-  for (let i = 0; i < colBValues.length; i++) {
-    const cellVal = colBValues[i][0];
-
-    if (cellVal === '' || cellVal === null || cellVal === undefined) {
-      if (lastFilled >= 0) break;
-      continue;
-    }
-
-    lastFilled = i;
-
-    const existingDate = new Date(cellVal);
-    existingDate.setHours(0, 0, 0, 0);
-
-    if (existingDate > expTime) {
-      return { row: FIRST_ENTRY_ROW + i, insertMode: true };
-    }
+  const vals = sheet.getRange(FIRST_ENTRY_ROW, 2, last - FIRST_ENTRY_ROW + 1, 6).getValues(); // B:G
+  let lastUsed = -1;
+  for (let i = 0; i < vals.length; i++) {
+    if (!vals[i].some(v => v !== '' && v !== null)) continue; // blank row
+    lastUsed = i;
+    const d = vals[i][0];
+    if (!(d instanceof Date) || d.getFullYear() !== expTime.getFullYear()) continue;
+    const t = new Date(d);
+    t.setHours(0, 0, 0, 0);
+    if (t > expTime) return { row: FIRST_ENTRY_ROW + i, insertMode: true };
   }
-
-  const appendRow = (lastFilled === -1) ? FIRST_ENTRY_ROW : FIRST_ENTRY_ROW + lastFilled + 1;
-  return { row: appendRow, insertMode: false };
+  return { row: FIRST_ENTRY_ROW + lastUsed + 1, insertMode: false };
 }
 
 // ── Health check (GET) ────────────────────────────────────────────────────────
@@ -318,10 +313,11 @@ function moveReceipts_(dryRun) {
 }
 
 // ── One-time: prepare a fresh copy for a new year ─────────────────────────────
-// Run ONLY in the new copy (e.g. 2027_Monthly_Expenses), never in the live one.
+// Run ONLY in the new copy (e.g. "2027 Monthly Expenses"), never in the live one.
 // It clears entries (B:G from row 41 down) in all 12 month tabs, keeping every
-// formula, format and dropdown above row 41, deletes the Errors tab, and lists
-// any cells elsewhere that still mention last year so you can check them.
+// formula, format and dropdown above row 41, deletes the Errors tab, renames
+// tabs named after last year ("2026 at a Glance" -> "2027 at a Glance"), and
+// lists any cells that still mention last year so you can check them.
 // Safety: it refuses to run if any entry is already dated in the workbook's
 // own year, which would mean it is the live workbook.
 function previewPrepareNewYear() { prepareNewYear_(true); }
@@ -345,7 +341,7 @@ function prepareNewYear_(dryRun) {
     if (own) {
       log.push('STOPPED: ' + name + ' already has ' + own + ' entr(ies) dated ' + year +
                '. This looks like the live workbook, so nothing was cleared. ' +
-               'If this IS the new copy, rename the file to the new year first (e.g. 2027_Monthly_Expenses).');
+               'If this IS the new copy, rename the file to the new year first (e.g. 2027 Monthly Expenses).');
       log.forEach(l => Logger.log(l));
       return;
     }
@@ -362,6 +358,14 @@ function prepareNewYear_(dryRun) {
     }
   });
 
+  ss.getSheets().forEach(sh => {
+    const n = sh.getName();
+    if (n.indexOf(String(prev)) === -1) return;
+    const nn = n.split(String(prev)).join(String(year));
+    log.push((dryRun ? 'Would rename tab "' : 'Renamed tab "') + n + '" to "' + nn + '"');
+    if (!dryRun) sh.setName(nn); // formulas that point at it follow the new name
+  });
+
   const errors = ss.getSheetByName('Errors');
   if (errors) {
     log.push(dryRun ? 'Would delete the Errors tab' : 'Deleted the Errors tab');
@@ -371,6 +375,7 @@ function prepareNewYear_(dryRun) {
   // Anything above the entries or on other tabs that still says last year
   const hits = ss.createTextFinder(String(prev)).findAll()
     .filter(r => !(MONTH_NAMES.indexOf(r.getSheet().getName()) !== -1 && r.getRow() >= FIRST_ENTRY_ROW))
+    .filter(r => !(r.getValue() instanceof Date) && !/TODAY\(\)/i.test(r.getFormula())) // dates like TODAY() are not hard-coded years
     .map(r => r.getSheet().getName() + '!' + r.getA1Notation() + ' = "' + String(r.getDisplayValue()).slice(0, 60) + '"');
   if (hits.length) {
     log.push('Cells that mention ' + prev + ' (check whether they should say ' + year + '):');
@@ -379,6 +384,7 @@ function prepareNewYear_(dryRun) {
   } else {
     log.push('No other cells mention ' + prev + '.');
   }
+  log.push('Reminder: the monthly income figures typed into the Savings row of the "at a Glance" tab are last year\'s; update them.');
   log.forEach(l => Logger.log(l));
 }
 

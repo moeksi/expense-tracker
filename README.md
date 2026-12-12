@@ -31,8 +31,8 @@ flowchart TD
 ```
 
 - **`index.html`** (this repo): the entire app, a single-file PWA. Hosted on GitHub Pages and installed to the phone's home screen via Chrome. No build step.
-- **Apps Script backend** ([`apps-script/Code.gs`](apps-script/Code.gs)): the version-controlled copy of the script that runs inside each yearly workbook (Extensions → Apps Script). It checks the date and year, checks for duplicates, inserts the entry in date order in the right monthly tab, saves the Raw Input into column G, reads the row back, and replies to the app. The workbook's year is read from its file name (e.g. `2027_Monthly_Expenses`), so every year's copy runs the same code. **After changing it here, paste it into the Apps Script editor and redeploy; the repo copy doesn't deploy itself.**
-- **Google Sheets**: one formula-driven workbook per year (`2026_Monthly_Expenses`, …). Not version-controlled here; they're the user's own spreadsheets.
+- **Apps Script backend** ([`apps-script/Code.gs`](apps-script/Code.gs)): the version-controlled copy of the script that runs inside each yearly workbook (Extensions → Apps Script). It checks the date and year, checks for duplicates, inserts the entry in date order in the right monthly tab, saves the Raw Input into column G, reads the row back, and replies to the app. The workbook's year is read from its file name (e.g. `2027 Monthly Expenses`), so every year's copy runs the same code. **After changing it here, paste it into the Apps Script editor and redeploy; the repo copy doesn't deploy itself.**
+- **Google Sheets**: one formula-driven workbook per year (`2026 Monthly Expenses`, …). Not version-controlled here; they're the user's own spreadsheets.
 
 ## Setup
 
@@ -43,8 +43,8 @@ flowchart TD
 
 ### Starting a new year
 
-1. In Google Drive, make a copy of last year's workbook (right-click → Make a copy) and rename it with the new year, e.g. `2027_Monthly_Expenses`. The copy includes its Apps Script code.
-2. In the copy: Extensions → Apps Script → run `previewPrepareNewYear`, check the log, then run `prepareNewYear`. It clears last year's entries (keeping all formulas) and lists any cells that still mention last year. It refuses to run on a workbook that already has entries in its own year.
+1. In Google Drive, make a copy of last year's workbook (right-click → Make a copy) and rename it with the new year, e.g. `2027 Monthly Expenses`. The copy includes its Apps Script code.
+2. In the copy: Extensions → Apps Script → run `previewPrepareNewYear`, check the log, then run `prepareNewYear`. It clears last year's entries (keeping all formulas), renames "2026 at a Glance" to "2027 at a Glance", and lists any cells that still mention last year. It refuses to run on a workbook that already has entries in its own year. Then update the monthly income figures in the Savings row of the "at a Glance" tab.
 3. Deploy the copy's script as a new Web App (Deploy → New deployment → Web app, Execute as: Me, Access: Anyone) and authorise it.
 4. In the app: Settings → Yearly workbooks → **+ Add a year**, enter the year and the new URL, Save. Keep last year's entry so late entries still reach it.
 5. **Add to home screen**: use Chrome's menu → "Add to Home screen" for one-tap access.
@@ -57,7 +57,9 @@ Tap **Take a photo**, **Attach screenshot**, **Voice note**, or type into the te
 
 Categories are hardcoded to match this project's own Masterlist tab (Baby!, Coffee Home, Coffee Out, Communications, Debt, Dry Cleaning, Education, Entertainment, Food Dining Out, Food Take-Out/Snack, Food Work, Gifts, Groceries, Health/medical, Home, Personal, Transportation, Travel, Utilities, Water, zOther). To add a category in the app, add it to the `CATEGORIES` array and to `CATEGORY_HINTS` in `index.html`; the dropdown and the Settings list are generated from the array. The Sheet must be updated too.
 
-**Education** is in the app, and is added to the Sheet with the one-time script [`apps-script/AddEducationCategory.gs`](apps-script/AddEducationCategory.gs) (still a draft until checked against the real workbook): back up the Sheet, run `previewEducationCategory` (changes nothing, logs the plan), then `addEducationCategory`. **Run it before releasing the app version that offers Education**, otherwise Education entries may be rejected by the Category dropdown and won't appear in the category totals.
+How the Sheet uses the list: the `Masterlist` tab holds the categories in `A3:A25` (23 slots). Each monthly tab shows them in `B12:B34` by position (`=Masterlist!A3` …) and totals each one with SUMIF on that name; the "at a Glance" tab reads the same rows. So a category is added to the Sheet by adding it to the Masterlist, with no rows inserted anywhere.
+
+**Education** is added to the Sheet with the one-time script [`apps-script/WorkbookUpdates.gs`](apps-script/WorkbookUpdates.gs): back up the Sheet, run `previewWorkbookUpdates` (changes nothing, logs the plan and a list of data problems), then `applyWorkbookUpdates`. It also fixes the "at a Glance" Year Total, which left out January and February. **Run it before releasing the app version that offers Education**, otherwise Education entries won't appear in the category totals.
 
 ## Known limitations
 
