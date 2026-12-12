@@ -1,4 +1,8 @@
 /**
+ * STATUS: DRAFT. Written from the brief's description of the layout, not
+ * from the workbook itself. Do not run addEducationCategory until the
+ * layout has been checked against the real 2026 workbook.
+ *
  * One-time script: adds the "Education" category to every tab of the
  * expense workbook (Masterlist, all monthly tabs, past months included, and
  * any other tab with a category list).
@@ -41,6 +45,8 @@ var CAT_BELOW   = 'Entertainment';
 var HEADER_ROW  = 39; // Date / Amount / ... header row on monthly tabs
 var FIRST_ROW   = 41; // first entry row on monthly tabs
 var CAT_COL     = 5;  // column E = Category on entry rows
+var MONTHLY_LAST_COL = 7; // monthly tabs: only look in B:G. H:K hold an unused
+                          // budget table that may repeat the category names.
 
 function previewEducationCategory() { runAddCategory_(true); }
 function addEducationCategory()     { runAddCategory_(false); }
@@ -50,7 +56,10 @@ function runAddCategory_(dryRun) {
   var log = [];
   log.push(dryRun ? '=== PREVIEW: nothing will be changed ===' : '=== APPLYING CHANGES ===');
 
-  var sheets = ss.getSheets().filter(function (sh) { return sh.getName() !== 'Errors'; });
+  // Monthly tabs first: other tabs (Overview) may copy formulas that point at
+  // monthly rows, and those must already be in their final position.
+  var all = ss.getSheets().filter(function (sh) { return sh.getName() !== 'Errors'; });
+  var sheets = all.filter(isMonthlyTab_).concat(all.filter(function (sh) { return !isMonthlyTab_(sh); }));
 
   // Pass 1: insert Education into every category list
   sheets.forEach(function (sh) {
@@ -88,11 +97,12 @@ function addToSheet_(sh, monthly, dryRun) {
   // On monthly tabs only look above the entry area: entry rows can contain
   // "Dry Cleaning" followed by "Entertainment" by coincidence.
   var scanRows = monthly ? Math.min(lastRow, HEADER_ROW - 1) : lastRow;
+  var scanCols = monthly ? Math.min(lastCol, MONTHLY_LAST_COL) : lastCol;
   var vals = sh.getRange(1, 1, scanRows, lastCol).getDisplayValues();
 
   var hits = [], already = 0;
   for (var r = 1; r < scanRows; r++) {
-    for (var c = 0; c < lastCol; c++) {
+    for (var c = 0; c < scanCols; c++) {
       if (vals[r][c].trim() !== CAT_BELOW) continue;
       var above = vals[r - 1][c].trim();
       if (above === CAT_ABOVE) hits.push({ row: r + 1, col: c + 1 });
