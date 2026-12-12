@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────────────────────
-// Expense Tracker — Google Apps Script backend (one copy per yearly workbook)
+// Expense Tracker: Google Apps Script backend (one copy per yearly workbook)
 //
 // This file is the full backend. It replaces all code in the workbook's
 // Apps Script project (Extensions > Apps Script).
