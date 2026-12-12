@@ -196,6 +196,16 @@ body {
   padding: 10px 12px; font-size: 13px; font-family: inherit; line-height: 1.5;
   color: var(--text); background: var(--bg); outline: none; margin-bottom: 8px; resize: vertical;
 }
+/* ── Yearly workbooks ── */
+.wb-row { display: flex; gap: 6px; margin-bottom: 8px; align-items: center; }
+.wb-row input { margin-bottom: 0 !important; }
+.wb-row .wb-year { width: 74px; flex-shrink: 0; }
+.wb-row .wb-url { flex: 1; min-width: 0; }
+.wb-row .wb-del { border: none; background: none; font-size: 18px; color: var(--gray); cursor: pointer; padding: 4px; }
+.wb-add {
+  background: none; border: 1px dashed var(--purple-mid); color: var(--purple); border-radius: var(--rad-sm);
+  padding: 8px 12px; font-size: 13px; font-family: inherit; cursor: pointer; width: 100%;
+}
 /* ── Dialog (stays until a button is tapped) ── */
 #dialog {
   display: none; position: fixed; inset: 0; z-index: 200;
@@ -386,9 +396,10 @@ body {
       <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Get a free key at aistudio.google.com →</a>
     </div>
     <div class="settings-card">
-      <h3>Google Apps Script URL</h3>
-      <p class="hint">The web app endpoint that writes rows to your Google Sheet.</p>
-      <input type="url" id="cfg-url" placeholder="https://script.google.com/macros/s/…">
+      <h3>Yearly workbooks</h3>
+      <p class="hint">One Google Sheet per year. For each year, paste that workbook's Apps Script Web App URL. Each expense goes to the workbook for its date's year; dates in a year with no workbook are rejected.</p>
+      <div id="wb-list"></div>
+      <button class="wb-add" type="button" onclick="addWorkbookRow('', '')">+ Add a year</button>
     </div>
     <div class="settings-card">
       <h3>AI models (fallback order)</h3>
@@ -490,7 +501,48 @@ function go(id) {
 
 // ── Settings ──────────────────────────────────────────────────────────────────
 function getCfg() {
-  return { key: localStorage.getItem('exp_key') || '', url: localStorage.getItem('exp_url') || '' };
+  return { key: localStorage.getItem('exp_key') || '', workbooks: getWorkbooks() };
+}
+// Yearly workbooks: { "2026": "https://script.google.com/…", "2027": "…" }
+// The old single URL (exp_url) is copied in once as the current year's
+// workbook. exp_url itself is left in place, so an older version of the app
+// still works if the change is ever rolled back.
+function getWorkbooks() {
+  let map = {};
+  try { map = JSON.parse(localStorage.getItem('exp_urls') || '{}') || {}; } catch (_) { map = {}; }
+  const legacy = localStorage.getItem('exp_url');
+  if (!Object.keys(map).length && legacy) {
+    map[String(new Date().getFullYear())] = legacy;
+    localStorage.setItem('exp_urls', JSON.stringify(map));
+  }
+  return map;
+}
+function urlForYear(y) { return getWorkbooks()[String(y)] || ''; }
+function addWorkbookRow(year, url) {
+  const row = document.createElement('div');
+  row.className = 'wb-row';
+  const y = document.createElement('input');
+  y.className = 'wb-year'; y.type = 'text'; y.inputMode = 'numeric'; y.placeholder = 'Year'; y.value = year;
+  const u = document.createElement('input');
+  u.className = 'wb-url'; u.type = 'url'; u.placeholder = 'https://script.google.com/macros/s/…'; u.value = url;
+  const del = document.createElement('button');
+  del.className = 'wb-del'; del.type = 'button'; del.textContent = '✕'; del.setAttribute('aria-label', 'Remove');
+  del.onclick = () => row.remove();
+  row.append(y, u, del);
+  document.getElementById('wb-list').appendChild(row);
+}
+function readWorkbookRows() {
+  const map = {}, errors = [];
+  document.querySelectorAll('#wb-list .wb-row').forEach(row => {
+    const y = row.querySelector('.wb-year').value.trim();
+    const u = row.querySelector('.wb-url').value.trim();
+    if (!y && !u) return;
+    if (!/^20\d\d$/.test(y)) { errors.push('"' + y + '" is not a year like 2027.'); return; }
+    if (!/^https:\/\/script\.google(usercontent)?\.com\//.test(u)) { errors.push('The URL for ' + y + ' should start with https://script.google.com/'); return; }
+    if (map[y]) { errors.push(y + ' is listed twice.'); return; }
+    map[y] = u;
+  });
+  return { map, errors };
 }
 function getModels() {
   const list = (localStorage.getItem('exp_models') || '')
@@ -500,12 +552,21 @@ function getModels() {
 function loadSettingsUI() {
   const c = getCfg();
   document.getElementById('cfg-key').value = c.key;
-  document.getElementById('cfg-url').value = c.url;
+  document.getElementById('wb-list').replaceChildren();
+  const years = Object.keys(c.workbooks).sort().reverse();
+  years.forEach(y => addWorkbookRow(y, c.workbooks[y]));
+  if (!years.length) addWorkbookRow(String(new Date().getFullYear()), '');
   document.getElementById('cfg-models').value = getModels().join('\n');
 }
 function saveSettings() {
+  const wb = readWorkbookRows();
+  if (wb.errors.length) {
+    showDialog({ tone: 'err', title: 'Settings not saved', body: wb.errors.map(p),
+                 buttons: [{ label: 'Fix it', primary: true }] });
+    return;
+  }
   localStorage.setItem('exp_key', document.getElementById('cfg-key').value.trim());
-  localStorage.setItem('exp_url', document.getElementById('cfg-url').value.trim());
+  localStorage.setItem('exp_urls', JSON.stringify(wb.map));
   const models = document.getElementById('cfg-models').value.trim();
   if (models && models !== DEFAULT_MODELS.join('\n')) localStorage.setItem('exp_models', models);
   else localStorage.removeItem('exp_models');
@@ -516,11 +577,11 @@ function saveSettings() {
 }
 function refreshBanner() {
   const c = getCfg();
-  document.getElementById('setup-banner').style.display = (c.key && c.url) ? 'none' : 'flex';
+  document.getElementById('setup-banner').style.display = (c.key && Object.keys(c.workbooks).length) ? 'none' : 'flex';
 }
 function ready() {
   const c = getCfg();
-  if (!c.key || !c.url) { go('s-settings'); toast('Configure your API keys first', 'err'); return false; }
+  if (!c.key || !Object.keys(c.workbooks).length) { go('s-settings'); toast('Add your Gemini key and a workbook URL first', 'err'); return false; }
   return true;
 }
 
@@ -1058,7 +1119,7 @@ function checkDate(str) {
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   if (date > today) return { error: m[0] + ' is in the future. Expenses can only be logged up to today.' };
-  if (y !== now.getFullYear()) return { error: m[0] + ' is not in ' + now.getFullYear() + '. Only expenses from the current year can be logged in this sheet.' };
+  if (!urlForYear(y)) return { error: 'No workbook is set up for ' + y + '. Add its Apps Script URL in Settings > Yearly workbooks, or fix the date.' };
   const pad = n => String(n).padStart(2, '0');
   return { date, text: pad(d) + '/' + pad(mo) + '/' + y };
 }
@@ -1138,9 +1199,15 @@ async function postToSheet(url, payload) {
     const txt = await res.text();
     let data = null;
     try { data = JSON.parse(txt); } catch (_) {}
-    if (data && typeof data.status === 'string') {
-      localStorage.setItem('exp_backend_v2', '1');
+    if (data && typeof data.status === 'string') {  // current backend (apps-script/Code.gs)
+      markChecksDuplicates(url);
       return data;
+    }
+    if (data && data.success === true) {             // older backend: wrote the row, no duplicate check
+      return { status: 'ok', sheet: data.sheet, row: data.row };
+    }
+    if (data && data.success === false) {
+      return { status: 'error', message: data.error || 'The sheet reported an error.' };
     }
     return { status: 'unconfirmed', reason: 'The Apps Script did not send back a confirmation.' };
   } catch (err) {
@@ -1151,6 +1218,19 @@ async function postToSheet(url, payload) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+// Remembers which workbook URLs run the current backend, which checks for
+// duplicates itself. For any other URL the app checks its own history.
+function checksDuplicates(url) {
+  try { return JSON.parse(localStorage.getItem('exp_v2_urls') || '[]').includes(url); } catch (_) { return false; }
+}
+function markChecksDuplicates(url) {
+  if (checksDuplicates(url)) return;
+  let list = [];
+  try { list = JSON.parse(localStorage.getItem('exp_v2_urls') || '[]'); } catch (_) {}
+  list.push(url);
+  localStorage.setItem('exp_v2_urls', JSON.stringify(list));
 }
 
 function readForm() {
@@ -1164,7 +1244,6 @@ function readForm() {
 }
 
 async function logExpense() {
-  const { url } = getCfg();
   const exp = readForm();
 
   // 1. Reject wrong dates before anything is sent
@@ -1177,6 +1256,8 @@ async function logExpense() {
   }
   exp.date = d.text;
   document.getElementById('f-date').value = d.text;
+  const year = d.date.getFullYear();
+  const url = urlForYear(year);
   if (!(Number(exp.amount) > 0)) {
     setWarn('f-amount', 'w-amount', 'Enter an amount greater than 0.');
     await showDialog({ tone: 'err', title: 'Amount missing', body: [p('Enter the amount, then tap Log again.')],
@@ -1186,7 +1267,7 @@ async function logExpense() {
   }
 
   // 2. Local duplicate check, only while the sheet can't do it itself
-  const sheetChecks = localStorage.getItem('exp_backend_v2') === '1';
+  const sheetChecks = checksDuplicates(url);
   if (!sheetChecks) {
     const local = localDuplicates(exp);
     if (local.length) {
@@ -1222,8 +1303,10 @@ async function logExpense() {
       addHistory(exp);
       pendingRawInput = null;
       go('s-home');
-      await showDialog({ tone: 'ok', title: '✓ Logged successfully',
-        body: [p('Saved' + (r.sheet ? ' in the ' + r.sheet + ' tab' : '') + (r.row ? ', row ' + r.row : '') + ' and checked in the sheet.'), entryEl(exp)],
+      const okBody = [p('Saved in the ' + year + ' workbook' + (r.sheet ? ', ' + r.sheet + ' tab' : '') +
+                        (r.row ? ', row ' + r.row : '') + '.'), entryEl(exp)];
+      if (r.warning) { const w = p('⚠ ' + r.warning); w.style.color = 'var(--red)'; okBody.push(w); }
+      await showDialog({ tone: 'ok', title: '✓ Logged successfully', body: okBody,
         buttons: [{ label: 'OK', primary: true }] });
       return;
     }
