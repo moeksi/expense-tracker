@@ -53,17 +53,17 @@ function doPost(e) {
     // ── 1. Check the date. No silent fallback to today: a wrong date is an error
     const expenseDate = parseDmy_(data.date);
     if (!expenseDate) {
-      return reply_({ status: 'error', message: 'Invalid date "' + data.date + '". Use DD/MM/YYYY.' });
+      return reject_('Invalid date "' + data.date + '". Use DD/MM/YYYY.', body);
     }
     const year = getWorkbookYear_();
     if (expenseDate.getFullYear() !== year) {
-      return reply_({ status: 'error', message: 'This is the ' + year + ' workbook, but the entry is dated ' +
-        data.date + '. Check the workbook URLs in the app\'s Settings.' });
+      return reject_('This is the ' + year + ' workbook, but the entry is dated ' +
+        data.date + '. Check the workbook URLs in the app\'s Settings.', body);
     }
 
     const amount = parseFloat(String(data.amount).replace(/[^0-9.-]/g, ''));
     if (isNaN(amount)) {
-      return reply_({ status: 'error', message: 'Invalid amount "' + data.amount + '".' });
+      return reject_('Invalid amount "' + data.amount + '".', body);
     }
 
     // ── 2. Route to the correct monthly sheet ────────────────────────────────
@@ -118,6 +118,12 @@ function doPost(e) {
   } finally {
     if (locked) lock.releaseLock();
   }
+}
+
+/** Rejection: logged in the Errors tab too, so it is visible even if the app can't read the reply. */
+function reject_(message, body) {
+  logError_('Rejected: ' + message, body);
+  return reply_({ status: 'error', success: false, message: message });
 }
 
 function reply_(obj) {
