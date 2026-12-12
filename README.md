@@ -8,7 +8,7 @@ A free, private, single-user expense-tracking Progressive Web App, installed on 
 - **AI extraction with model fallback:** Google Gemini (free tier) reads the input and returns date, amount, description, category, and payment method. `gemini-2.5-flash` is always tried first (with one quick retry if busy); other free models are used only if it is busy, out of free quota or unavailable. The model list is editable in Settings.
 - **Exact quoted descriptions:** text typed inside quotation marks (`"..."`, `“...”`, `«...»`) becomes the description exactly as written, instead of the AI's wording.
 - **Photo editing before reading:** rotate, crop, and hide confidential areas (solid black box or marker) before a photo is sent to the AI or saved to Drive.
-- **One workbook per year:** each year has its own Google Sheet. Settings holds one Apps Script URL per year, and each entry goes to the workbook for its date's year, so a late-December expense logged in January still lands in the right file.
+- **One workbook per year, pay-cycle months:** each year has its own Google Sheet. From 22 December 2026, a month runs from the 22nd to the 21st (22 Dec - 21 Jan is "January"), so 22-31 December belong to the next year's workbook. Settings holds one Apps Script URL per year, and the app and the backend both apply the same rule (`CYCLE_START_DAY`, `CYCLE_FROM` in `index.html` and `apps-script/Code.gs`; change both together).
 - **Date checks:** entries dated in the future, in a year with no workbook set up, or on an impossible date (e.g. 31/02) are rejected with an explanation. The backend also rejects any entry whose year doesn't match its workbook.
 - **Duplicate warning:** if an entry with the same date and amount already exists in the sheet, the app asks before logging it.
 - **Result that stays on screen:** the success or failure message stays until you tap OK, and only says "Logged successfully" after the sheet confirms the row is there.
@@ -43,8 +43,10 @@ flowchart TD
 
 ### Starting a new year
 
+Because months run from the 22nd, the new year's workbook is needed from **22 December**.
+
 1. In Google Drive, make a copy of last year's workbook (right-click → Make a copy) and rename it with the new year, e.g. `2027 Monthly Expenses`. The copy includes its Apps Script code.
-2. In the copy: Extensions → Apps Script → run `previewPrepareNewYear`, check the log, then run `prepareNewYear`. It clears last year's entries (keeping all formulas), renames "2026 at a Glance" to "2027 at a Glance", and lists any cells that still mention last year. It refuses to run on a workbook that already has entries in its own year. Then update the monthly income figures in the Savings row of the "at a Glance" tab.
+2. In the copy: Extensions → Apps Script → run `previewPrepareNewYear`, check the log, then run `prepareNewYear`. It clears last year's entries (keeping all formulas), renames "2026 at a Glance" to "2027 at a Glance", and lists any cells that still mention last year. It refuses to run on a workbook that already has entries in its own year. It also clears last year's income figures and links the Opening balance to last year's `ClosingBalance` (IMPORTRANGE): open the "at a Glance" tab, tap cell C36 and tap **Allow access** once.
 3. Deploy the copy's script as a new Web App (Deploy → New deployment → Web app, Execute as: Me, Access: Anyone) and authorise it.
 4. In the app: Settings → Yearly workbooks → **+ Add a year**, enter the year and the new URL, Save. Keep last year's entry so late entries still reach it.
 5. **Add to home screen**: use Chrome's menu → "Add to Home screen" for one-tap access.
@@ -59,7 +61,7 @@ Categories are hardcoded to match this project's own Masterlist tab (Baby!, Coff
 
 How the Sheet uses the list: the `Masterlist` tab holds the categories in `A3:A25` (23 slots). Each monthly tab shows them in `B12:B34` by position (`=Masterlist!A3` …) and totals each one with SUMIF on that name; the "at a Glance" tab reads the same rows. So a category is added to the Sheet by adding it to the Masterlist, with no rows inserted anywhere.
 
-**Education** is added to the Sheet with the one-time script [`apps-script/WorkbookUpdates.gs`](apps-script/WorkbookUpdates.gs): back up the Sheet, run `previewWorkbookUpdates` (changes nothing, logs the plan and a list of data problems), then `applyWorkbookUpdates`. It also fixes the "at a Glance" Year Total, which left out January and February. **Run it before releasing the app version that offers Education**, otherwise Education entries won't appear in the category totals.
+**Education** is added to the Sheet with the one-time script [`apps-script/WorkbookUpdates.gs`](apps-script/WorkbookUpdates.gs): back up the Sheet, run `previewWorkbookUpdates` (changes nothing, logs the plan and a list of data problems), then `applyWorkbookUpdates`. It also fixes the "at a Glance" Year Total, which left out January and February, and adds an Income row, Savings = Income - Expenses, a running Balance, an Opening balance cell (`StartingBalance`, type your 1 January 2026 balance there) and a closing balance (`ClosingBalance`). **Run it before releasing the app version that offers Education**, otherwise Education entries won't appear in the category totals.
 
 ## Known limitations
 
@@ -68,6 +70,7 @@ How the Sheet uses the list: the `Masterlist` tab holds the categories in `A3:A2
 - **The Gemini models may need updating over time.** Defaults are `DEFAULT_MODELS` in `index.html` and can be overridden in Settings without a code change. Retired models are skipped automatically, but if every model fails, check Google AI Studio's current free-tier model list.
 - **"Sent, but not confirmed".** Shown when the script's reply can't be read (timeout or connection drop after sending). The entry was most likely saved; check the sheet before logging it again. The duplicate check will also catch a repeat.
 - **Duplicate check is date + amount.** Two genuinely different purchases with the same amount on the same day (e.g. two identical taxi rides) trigger the warning; tap "Log anyway".
+- **The month rule lives in two places.** `CYCLE_START_DAY` and `CYCLE_FROM` are set in both `index.html` and `apps-script/Code.gs`. The backend rejects any entry whose month belongs to another year, so a mismatch shows up as an error rather than a wrong row.
 - **Script changes are manual per workbook.** Each yearly workbook has its own copy of `Code.gs`; an update has to be pasted and redeployed in each one that is still in use (normally the current and previous year).
 - **Not an installable PWA yet.** There's no `manifest.json` or service worker, so it works as a browser home-screen shortcut rather than a fully installable app (no offline caching, no custom install prompt). Deferred until the app grows enough to justify it.
 - **Public repo.** Required for free GitHub Pages hosting. No secrets live in the code; the API key and Apps Script URLs are only ever in the phone's local browser storage. Never commit a downloaded copy of a workbook.

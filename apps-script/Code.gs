@@ -37,7 +37,21 @@ const FIRST_ENTRY_ROW      = 41; // Row where expense entries begin (row 40 is t
 const HEADER_ROW           = 39;
 const RAW_INPUT_COL        = 7;  // Column G
 const RECEIPTS_FOLDER_NAME = 'Expense Receipts';
-const BACKEND_VERSION      = 2;
+const BACKEND_VERSION      = 3;
+
+// ── Pay-cycle months ──────────────────────────────────────────────────────────
+// From CYCLE_FROM on, a "month" runs from the CYCLE_START_DAY to the day before
+// it in the next month: 22 Dec - 21 Jan is "January", 22 Jan - 21 Feb is
+// "February", and so on. So 22-31 December belong to January of the NEXT
+// year's workbook. Dates before CYCLE_FROM use calendar months.
+// The app (index.html) has the same two settings; change both together.
+const CYCLE_START_DAY = 22;
+const CYCLE_FROM      = new Date(2026, 11, 22); // 22 December 2026 (months count from 0)
+
+// "at a Glance" tab: income, savings and running-balance rows
+const GLANCE_INCOME_ROW  = 32;
+const GLANCE_OPENING_CELL = 'C36'; // named range StartingBalance
+const GLANCE_PREV_ID_CELL = 'C37'; // previous year's workbook ID
 
 // Leave null to read the year from the file name. Set e.g. 2026 to force it.
 const WORKBOOK_YEAR_OVERRIDE = null;
@@ -56,9 +70,11 @@ function doPost(e) {
       return reject_('Invalid date "' + data.date + '". Use DD/MM/YYYY.', body);
     }
     const year = getWorkbookYear_();
-    if (expenseDate.getFullYear() !== year) {
-      return reject_('This is the ' + year + ' workbook, but the entry is dated ' +
-        data.date + '. Check the workbook URLs in the app\'s Settings.', body);
+    const bm = budgetMonth_(expenseDate);
+    if (bm.year !== year) {
+      return reject_('This is the ' + year + ' workbook, but an entry dated ' + data.date +
+        ' belongs to ' + MONTH_NAMES[bm.month] + ' ' + bm.year +
+        '. Check the workbook URLs in the app\'s Settings.', body);
     }
 
     const amount = parseFloat(String(data.amount).replace(/[^0-9.-]/g, ''));
@@ -67,7 +83,7 @@ function doPost(e) {
     }
 
     // ── 2. Route to the correct monthly sheet ────────────────────────────────
-    const monthName = MONTH_NAMES[expenseDate.getMonth()];
+    const monthName = MONTH_NAMES[bm.month];
     const sheet     = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(monthName);
     if (!sheet) {
       throw new Error('Sheet not found: "' + monthName + '". Check that the tab is named exactly "' + monthName + '".');
@@ -140,6 +156,16 @@ function parseDmy_(str) {
   const date = new Date(y, mo - 1, d);
   if (date.getFullYear() !== y || date.getMonth() !== mo - 1 || date.getDate() !== d) return null;
   return date;
+}
+
+/**
+ * The tracking month a date belongs to: { year, month } (month 0-11).
+ * Calendar month before CYCLE_FROM; pay-cycle month from then on.
+ */
+function budgetMonth_(d) {
+  if (d < CYCLE_FROM || d.getDate() < CYCLE_START_DAY) return { year: d.getFullYear(), month: d.getMonth() };
+  return d.getMonth() === 11 ? { year: d.getFullYear() + 1, month: 0 }
+                             : { year: d.getFullYear(), month: d.getMonth() + 1 };
 }
 
 function sameDay_(a, b) {
@@ -249,8 +275,9 @@ function getReceiptsFolder_(year) {
  * Returns the row where a new expense belongs in date order: just before the
  * first entry with a later date, or after the last used row. Blank rows between
  * entries and cells that are not dates (notes, typos) are skipped, and dates
- * from another year (typos such as 2022 for 2026) are ignored for ordering, so
- * they cannot pull new entries to the wrong place.
+ * more than 62 days away (typos such as 2022 for 2026) are ignored for
+ * ordering, so they cannot pull new entries to the wrong place. (A pay-cycle
+ * "January" holds late-December dates too, so this is not a same-year test.)
  */
 function findInsertionRow_(sheet, expenseDate) {
   const expTime = new Date(expenseDate);
@@ -265,9 +292,10 @@ function findInsertionRow_(sheet, expenseDate) {
     if (!vals[i].some(v => v !== '' && v !== null)) continue; // blank row
     lastUsed = i;
     const d = vals[i][0];
-    if (!(d instanceof Date) || d.getFullYear() !== expTime.getFullYear()) continue;
+    if (!(d instanceof Date)) continue;
     const t = new Date(d);
     t.setHours(0, 0, 0, 0);
+    if (Math.abs(t - expTime) > 62 * 86400000) continue;
     if (t > expTime) return { row: FIRST_ENTRY_ROW + i, insertMode: true };
   }
   return { row: FIRST_ENTRY_ROW + lastUsed + 1, insertMode: false };
@@ -278,11 +306,13 @@ function findInsertionRow_(sheet, expenseDate) {
 function doGet(e) {
   let year = null, yearError = null;
   try { year = getWorkbookYear_(); } catch (err) { yearError = err.message; }
+  const cycle = { startDay: CYCLE_START_DAY, from: Utilities.formatDate(CYCLE_FROM, Session.getScriptTimeZone(), 'dd/MM/yyyy') };
   return reply_({
     status  : 'ok',
     version : BACKEND_VERSION,
     year    : year,
     yearError: yearError,
+    cycle   : cycle,
     file    : SpreadsheetApp.getActiveSpreadsheet().getName(),
     sheets  : SpreadsheetApp.getActiveSpreadsheet().getSheets().map(s => s.getName())
   });
@@ -318,8 +348,10 @@ function moveReceipts_(dryRun) {
 // formula, format and dropdown above row 41, deletes the Errors tab, renames
 // tabs named after last year ("2026 at a Glance" -> "2027 at a Glance"), and
 // lists any cells that still mention last year so you can check them.
-// Safety: it refuses to run if any entry is already dated in the workbook's
-// own year, which would mean it is the live workbook.
+// It also clears the Income row and links the opening balance to last year's
+// closing balance (see WorkbookUpdates.gs).
+// Safety: it refuses to run if any entry already belongs to the workbook's own
+// year, which would mean it is the live workbook.
 function previewPrepareNewYear() { prepareNewYear_(true); }
 function prepareNewYear()        { prepareNewYear_(false); }
 
@@ -337,9 +369,9 @@ function prepareNewYear_(dryRun) {
     const last = sh.getLastRow();
     if (last < FIRST_ENTRY_ROW) { log.push(name + ': no entries'); continue; }
     const dates = sh.getRange(FIRST_ENTRY_ROW, 2, last - FIRST_ENTRY_ROW + 1, 1).getValues();
-    const own = dates.filter(r => r[0] instanceof Date && r[0].getFullYear() === year).length;
+    const own = dates.filter(r => r[0] instanceof Date && budgetMonth_(r[0]).year === year).length;
     if (own) {
-      log.push('STOPPED: ' + name + ' already has ' + own + ' entr(ies) dated ' + year +
+      log.push('STOPPED: ' + name + ' already has ' + own + ' entr(ies) belonging to ' + year +
                '. This looks like the live workbook, so nothing was cleared. ' +
                'If this IS the new copy, rename the file to the new year first (e.g. 2027 Monthly Expenses).');
       log.forEach(l => Logger.log(l));
@@ -384,8 +416,44 @@ function prepareNewYear_(dryRun) {
   } else {
     log.push('No other cells mention ' + prev + '.');
   }
-  log.push('Reminder: the monthly income figures typed into the Savings row of the "at a Glance" tab are last year\'s; update them.');
+  linkOpeningBalance_(ss, year, prev, dryRun, log);
   log.forEach(l => Logger.log(l));
+}
+
+/**
+ * New-year copy only: clears last year's income figures and makes the opening
+ * balance read last year's closing balance from the previous workbook.
+ */
+function linkOpeningBalance_(ss, year, prev, dryRun, log) {
+  const glance = ss.getSheets().filter(s => /at a glance/i.test(s.getName()))[0];
+  if (!glance || String(glance.getRange(GLANCE_INCOME_ROW, 2).getValue()).trim() !== 'Income') {
+    log.push('No Income / Balance rows on the "at a Glance" tab (run applyWorkbookUpdates in last year\'s workbook first). ' +
+             'Type the monthly income figures in by hand.');
+    return;
+  }
+  log.push((dryRun ? 'Would clear' : 'Cleared') + ' last year\'s income figures (C' + GLANCE_INCOME_ROW + ':N' + GLANCE_INCOME_ROW + '). Type ' + year + '\'s as they come in.');
+  if (!dryRun) glance.getRange(GLANCE_INCOME_ROW, 3, 1, 12).clearContent();
+
+  const prevName = ss.getName().split(String(year)).join(String(prev));
+  const found = [];
+  const it = DriveApp.getFilesByName(prevName);
+  while (it.hasNext()) {
+    const f = it.next();
+    if (f.getMimeType() === MimeType.GOOGLE_SHEETS && !f.isTrashed() && f.getId() !== ss.getId()) found.push(f);
+  }
+  if (!found.length) {
+    log.push('Could not find last year\'s workbook "' + prevName + '". Type the opening balance into ' + GLANCE_OPENING_CELL + ' by hand.');
+    return;
+  }
+  found.sort((a, b) => b.getLastUpdated() - a.getLastUpdated());
+  if (found.length > 1) log.push('Note: ' + found.length + ' files are named "' + prevName + '"; using the most recently changed one.');
+  log.push((dryRun ? 'Would link' : 'Linked') + ' the opening balance (' + GLANCE_OPENING_CELL + ') to the closing balance of "' + prevName + '".');
+  if (!dryRun) {
+    glance.getRange(GLANCE_PREV_ID_CELL).setValue(found[0].getId());
+    glance.getRange(GLANCE_OPENING_CELL).setFormula('=IMPORTRANGE(' + GLANCE_PREV_ID_CELL + ',"ClosingBalance")');
+    log.push('ONE MANUAL STEP: open the "at a Glance" tab, tap cell ' + GLANCE_OPENING_CELL +
+             ' (it shows #REF!), and tap "Allow access". Google asks this once, to let this file read last year\'s.');
+  }
 }
 
 // ── One-time setup: run manually once ─────────────────────────────────────────

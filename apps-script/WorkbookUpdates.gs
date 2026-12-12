@@ -25,7 +25,20 @@
  *      - The header "2025 Totals" becomes "Year Total", so it is right in
  *        every year's copy.
  *
- *   4. Checks (read-only, written to the log): for each month, the category
+ *   4. "… at a Glance" tab, income and balance (rows 32-37):
+ *      - Each month's income was typed inside its Savings formula
+ *        (e.g. =if(N30>0, 18715-N30, "")). It moves to its own "Income" row
+ *        (row 32), as typed, so it is easy to see and change.
+ *      - Savings (row 33) = Income - Total Expenses, shown once a month has
+ *        both. Same result as before for every month that has an income.
+ *      - New "Balance" row (34): opening balance plus savings so far. The
+ *        Year Total column shows the closing balance (named ClosingBalance).
+ *      - New "Opening balance" cell C36 (named StartingBalance, replacing the
+ *        broken name of the same name). Starts at 0: type your real balance
+ *        on 1 January 2026 there. From 2027 on, prepareNewYear links it to
+ *        the previous year's ClosingBalance automatically.
+ *
+ *   5. Checks (read-only, written to the log): for each month, the category
  *      total vs the Visa + Cash total, and entries that look wrong (date in
  *      another year, text in the date column, missing amount, blank rows
  *      between entries). Nothing is changed for these; fix them by hand.
@@ -144,9 +157,12 @@ function runWorkbookUpdates_(dryRun) {
     }
   }
 
+  // ── 4. Income, savings and balance ─────────────────────────────────────────
+  if (glance) wuIncomeAndBalance_(ss, glance, dryRun, log);
+
   if (!dryRun) SpreadsheetApp.flush();
 
-  // ── 4. Checks (read-only) ──────────────────────────────────────────────────
+  // ── 5. Checks (read-only) ──────────────────────────────────────────────────
   log.push('--- Checks (nothing changed) ---');
   WU_MONTHS.forEach(function (name) {
     var sh = ss.getSheetByName(name);
@@ -188,4 +204,68 @@ function wuEntryIssues_(sh, ss) {
     if (gaps.length) issues.push('blank rows between entries: ' + gaps.join(', '));
   }
   return issues;
+}
+
+/** Step 4: Income row, Savings from it, running Balance, opening/closing balance. */
+function wuIncomeAndBalance_(ss, glance, dryRun, log) {
+  var gname = glance.getName();
+  if (String(glance.getRange('B32').getValue()).trim() === 'Income') {
+    log.push(gname + ': Income / Balance rows already done');
+    return;
+  }
+  // The rows used must be free (row 33 holds the current Savings row)
+  var busy = [];
+  [32, 34, 35, 36, 37].forEach(function (r) {
+    var v = glance.getRange(r, 1, 1, 15).getValues()[0], f = glance.getRange(r, 1, 1, 15).getFormulas()[0];
+    if (v.some(function (x) { return x !== ''; }) || f.some(String)) busy.push(r);
+  });
+  if (busy.length) { log.push(gname + ': rows ' + busy.join(', ') + ' are not empty, so the Income / Balance step was skipped'); return; }
+  if (String(glance.getRange('B33').getValue()).trim() !== 'Savings') {
+    log.push(gname + ': B33 is not "Savings", so the Income / Balance step was skipped'); return;
+  }
+
+  // Pull each month's income out of its Savings formula, e.g. =if(D30>0, 19493.5+500+500-D30,"")
+  var savingF = glance.getRange(33, 3, 1, 12).getFormulas()[0];
+  var income = [], unread = [];
+  savingF.forEach(function (f, i) {
+    var col = String.fromCharCode(67 + i);
+    var m = f.replace(/\s+/g, '').match(new RegExp('^=if\\(' + col + '30>0,(.+)-' + col + '30,""\\)$', 'i'));
+    if (!f) income.push('');
+    else if (m) income.push(/^[0-9.]+$/.test(m[1]) ? Number(m[1]) : '=' + m[1]);
+    else { income.push(''); unread.push(col + '33: ' + f); }
+  });
+  if (unread.length) { log.push(gname + ': could not read the income from ' + unread.join('; ') + '. Step skipped, nothing changed.'); return; }
+
+  var cols = 'CDEFGHIJKLMN'.split('');
+  var savings = cols.map(function (c) { return '=IF(OR(' + c + '30=0,' + c + '32=""),"",' + c + '32-' + c + '30)'; });
+  var balance = cols.map(function (c) { return '=IF(' + c + '33="","",StartingBalance+SUM($C$33:' + c + '33))'; });
+  log.push(gname + ': ' + (dryRun ? 'would move' : 'moved') + ' the monthly incomes into row 32: ' +
+           income.map(function (x, i) { return cols[i] + '=' + (x === '' ? '-' : x); }).join(', '));
+  log.push(gname + ': ' + (dryRun ? 'would add' : 'added') + ' Savings = Income - Expenses (row 33), Balance (row 34), ' +
+           'Opening balance C36 = 0 (named StartingBalance; type your 1 Jan 2026 balance there), closing balance O34 (named ClosingBalance)');
+  if (dryRun) return;
+
+  glance.getRange('B32').setValue('Income');
+  glance.getRange(32, 3, 1, 12).setValues([income.map(function (x) { return typeof x === 'string' && x.charAt(0) === '=' ? '' : x; })]);
+  income.forEach(function (x, i) { if (typeof x === 'string' && x.charAt(0) === '=') glance.getRange(32, 3 + i).setFormula(x); });
+  glance.getRange('O32').setFormula('=SUM(C32:N32)');
+  glance.getRange(33, 3, 1, 12).setFormulas([savings]);
+  glance.getRange('O33').setFormula('=IF(COUNT(C33:N33)=0,"",SUM(C33:N33))');
+  glance.getRange('B34').setValue('Balance');
+  glance.getRange(34, 3, 1, 12).setFormulas([balance]);
+  glance.getRange('O34').setFormula('=StartingBalance+SUM(C33:N33)');
+  glance.getRange('B36').setValue('Opening balance');
+  glance.getRange('C36').setValue(0);
+  glance.getRange('B37').setValue('Previous year file ID');
+
+  // Formats: copy the Savings row's look (incl. red/green colouring)
+  glance.getRange('B33:O33').copyTo(glance.getRange('B32:O32'), SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
+  glance.getRange('B33:O33').copyTo(glance.getRange('B34:O34'), SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
+  glance.getRange('B33').copyTo(glance.getRange('B36:B37'), SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
+  glance.getRange('C33').copyTo(glance.getRange('C36'), SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
+
+  // Named ranges: replace the broken StartingBalance, add ClosingBalance
+  ['StartingBalance', 'ClosingBalance'].forEach(function (n) { try { ss.removeNamedRange(n); } catch (e) {} });
+  ss.setNamedRange('StartingBalance', glance.getRange('C36'));
+  ss.setNamedRange('ClosingBalance', glance.getRange('O34'));
 }

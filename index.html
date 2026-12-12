@@ -397,7 +397,7 @@ body {
     </div>
     <div class="settings-card">
       <h3>Yearly workbooks</h3>
-      <p class="hint">One Google Sheet per year. For each year, paste that workbook's Apps Script Web App URL. Each expense goes to the workbook for its date's year; dates in a year with no workbook are rejected.</p>
+      <p class="hint">One Google Sheet per year. For each year, paste that workbook's Apps Script Web App URL. Each expense goes to the workbook for its month; from 22 Dec 2026, months run from the 22nd, so 22-31 December go to the next year's January.</p>
       <div id="wb-list"></div>
       <button class="wb-add" type="button" onclick="addWorkbookRow('', '')">+ Add a year</button>
     </div>
@@ -439,6 +439,23 @@ const DEFAULT_MODELS = [
   'gemini-flash-lite-latest'
 ];
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models/';
+
+// ── Tracking months (must match apps-script/Code.gs) ──────────────────────────
+// From CYCLE_FROM on, a month runs from the 22nd to the 21st: 22 Dec - 21 Jan
+// is "January" of the next year's workbook. Earlier dates use calendar months.
+const CYCLE_START_DAY = 22;
+const CYCLE_FROM      = new Date(2026, 11, 22); // 22 December 2026 (months count from 0)
+const MONTH_NAMES = ['January','February','March','April','May','June',
+                     'July','August','September','October','November','December'];
+function ordinal(n) {
+  const s = (n % 100 >= 11 && n % 100 <= 13) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th');
+  return n + s;
+}
+function budgetMonth(d) {
+  if (d < CYCLE_FROM || d.getDate() < CYCLE_START_DAY) return { year: d.getFullYear(), month: d.getMonth() };
+  return d.getMonth() === 11 ? { year: d.getFullYear() + 1, month: 0 }
+                             : { year: d.getFullYear(), month: d.getMonth() + 1 };
+}
 
 // ── Categories (must match Masterlist exactly) ────────────────────────────────
 // Single source of truth: the preview dropdown and the Settings list are both
@@ -1119,9 +1136,14 @@ function checkDate(str) {
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   if (date > today) return { error: m[0] + ' is in the future. Expenses can only be logged up to today.' };
-  if (!urlForYear(y)) return { error: 'No workbook is set up for ' + y + '. Add its Apps Script URL in Settings > Yearly workbooks, or fix the date.' };
+  const bm = budgetMonth(date);
+  if (!urlForYear(bm.year)) {
+    const why = bm.year !== y ? ' (months run from the ' + ordinal(CYCLE_START_DAY) + ', so it belongs to ' +
+                                MONTH_NAMES[bm.month] + ' ' + bm.year + ')' : '';
+    return { error: 'No workbook is set up for ' + bm.year + why + '. Add its Apps Script URL in Settings > Yearly workbooks, or fix the date.' };
+  }
   const pad = n => String(n).padStart(2, '0');
-  return { date, text: pad(d) + '/' + pad(mo) + '/' + y };
+  return { date, bm, text: pad(d) + '/' + pad(mo) + '/' + y };
 }
 function setWarn(inputId, warnId, msg) {
   document.getElementById(inputId).classList.toggle('invalid', !!msg);
@@ -1256,7 +1278,7 @@ async function logExpense() {
   }
   exp.date = d.text;
   document.getElementById('f-date').value = d.text;
-  const year = d.date.getFullYear();
+  const year = d.bm.year; // workbook year (pay-cycle aware)
   const url = urlForYear(year);
   if (!(Number(exp.amount) > 0)) {
     setWarn('f-amount', 'w-amount', 'Enter an amount greater than 0.');
