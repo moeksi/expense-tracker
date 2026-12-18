@@ -143,6 +143,16 @@ function runWorkbookUpdates_(dryRun) {
     }
     totals.push('=SUM(C' + WU_GLANCE_TOTAL_ROW + ':N' + WU_GLANCE_TOTAL_ROW + ')');
 
+    // Already done? Compare ignoring quotes, spaces and letter case (Sheets
+    // stores ='January'!E12 as =January!E12)
+    var norm = function (f) { return String(f).replace(/['\s]/g, '').toUpperCase(); };
+    var haveRows = glance.getRange(WU_GLANCE_FIRST, 1, slots, 15).getFormulas();
+    var haveTot = glance.getRange(WU_GLANCE_TOTAL_ROW, 3, 1, 13).getFormulas()[0];
+    var done = rows.every(function (row, i) { return row.every(function (f, j) { return norm(f) === norm(haveRows[i][j]); }); }) &&
+               totals.every(function (f, j) { return norm(f) === norm(haveTot[j]); }) &&
+               glance.getRange('O5').getDisplayValue() === 'Year Total';
+    if (done) { log.push(gname + ': category rows, totals and Year Total already done'); }
+    else {
     var oldO6 = glance.getRange('O6').getFormula(), oldO30 = glance.getRange('O30').getFormula();
     log.push(gname + ': ' + (dryRun ? 'would set' : 'set') + ' rows ' + WU_GLANCE_FIRST + '-' + lastG +
              ' (names from Masterlist, month columns, Year Total = SUM(C:N)), totals row ' + WU_GLANCE_TOTAL_ROW +
@@ -155,10 +165,14 @@ function runWorkbookUpdates_(dryRun) {
       // Formats for the newly used rows: same as the last original category row (25)
       glance.getRange('A25:O25').copyTo(glance.getRange('A26:O' + lastG), SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
     }
+    }
   }
 
   // ── 4. Income, savings and balance ─────────────────────────────────────────
-  if (glance) wuIncomeAndBalance_(ss, glance, dryRun, log);
+  if (glance) {
+    wuIncomeAndBalance_(ss, glance, dryRun, log);
+    wuBalanceNames_(ss, glance, dryRun, log);
+  }
 
   if (!dryRun) SpreadsheetApp.flush();
 
@@ -238,7 +252,6 @@ function wuIncomeAndBalance_(ss, glance, dryRun, log) {
 
   var cols = 'CDEFGHIJKLMN'.split('');
   var savings = cols.map(function (c) { return '=IF(OR(' + c + '30=0,' + c + '32=""),"",' + c + '32-' + c + '30)'; });
-  var balance = cols.map(function (c) { return '=IF(' + c + '33="","",StartingBalance+SUM($C$33:' + c + '33))'; });
   log.push(gname + ': ' + (dryRun ? 'would move' : 'moved') + ' the monthly incomes into row 32: ' +
            income.map(function (x, i) { return cols[i] + '=' + (x === '' ? '-' : x); }).join(', '));
   log.push(gname + ': ' + (dryRun ? 'would add' : 'added') + ' Savings = Income - Expenses (row 33), Balance (row 34), ' +
@@ -251,9 +264,7 @@ function wuIncomeAndBalance_(ss, glance, dryRun, log) {
   glance.getRange('O32').setFormula('=SUM(C32:N32)');
   glance.getRange(33, 3, 1, 12).setFormulas([savings]);
   glance.getRange('O33').setFormula('=IF(COUNT(C33:N33)=0,"",SUM(C33:N33))');
-  glance.getRange('B34').setValue('Balance');
-  glance.getRange(34, 3, 1, 12).setFormulas([balance]);
-  glance.getRange('O34').setFormula('=StartingBalance+SUM(C33:N33)');
+  glance.getRange('B34').setValue('Balance'); // its formulas are written by wuBalanceNames_
   glance.getRange('B36').setValue('Opening balance');
   glance.getRange('C36').setValue(0);
   glance.getRange('B37').setValue('Previous year file ID');
@@ -263,9 +274,49 @@ function wuIncomeAndBalance_(ss, glance, dryRun, log) {
   glance.getRange('B33:O33').copyTo(glance.getRange('B34:O34'), SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
   glance.getRange('B33').copyTo(glance.getRange('B36:B37'), SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
   glance.getRange('C33').copyTo(glance.getRange('C36'), SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
+}
 
-  // Named ranges: replace the broken StartingBalance, add ClosingBalance
-  ['StartingBalance', 'ClosingBalance'].forEach(function (n) { try { ss.removeNamedRange(n); } catch (e) {} });
-  ss.setNamedRange('StartingBalance', glance.getRange('C36'));
-  ss.setNamedRange('ClosingBalance', glance.getRange('O34'));
+/**
+ * Step 4b: named ranges StartingBalance (C36) and ClosingBalance (O34), then the
+ * Balance formulas that use them. Runs every time and only fixes what is
+ * missing, so it also repairs a workbook where step 4 stopped halfway.
+ * Names are created BEFORE the formulas: a formula that names a range that
+ * does not exist yet is turned into #REF! by Sheets.
+ */
+function wuBalanceNames_(ss, glance, dryRun, log) {
+  var gname = glance.getName();
+  if (String(glance.getRange('B34').getValue()).trim() !== 'Balance') return; // step 4 not applied yet
+
+  var want = { StartingBalance: 'C36', ClosingBalance: 'O34' };
+  var existing = {};
+  ss.getNamedRanges().forEach(function (nr) { existing[nr.getName()] = nr; });
+  var todo = Object.keys(want).filter(function (n) {
+    var nr = existing[n];
+    if (!nr) return true;
+    try {
+      var r = nr.getRange();
+      return !(r.getSheet().getName() === gname && r.getA1Notation() === want[n]);
+    } catch (e) { return true; } // name points at a deleted range
+  });
+
+  var cols = 'CDEFGHIJKLMN'.split('');
+  var balance = cols.map(function (c) { return '=IF(' + c + '33="","",StartingBalance+SUM($C$33:' + c + '33))'; });
+  balance.push('=StartingBalance+SUM(C33:N33)');
+  var current = glance.getRange(34, 3, 1, 13).getFormulas()[0];
+  var formulasOk = current.every(function (f, i) { return f.replace(/\s/g, '') === balance[i]; });
+
+  if (!todo.length && formulasOk) { log.push(gname + ': balance names and formulas already done'); return; }
+  todo.forEach(function (n) {
+    log.push(gname + ': ' + (dryRun ? 'would point' : 'pointed') + ' the name ' + n + ' at ' + want[n] + (existing[n] ? '' : ' (new)'));
+  });
+  if (!formulasOk) log.push(gname + ': ' + (dryRun ? 'would write' : 'wrote') + ' the Balance formulas (C34:O34)');
+  if (dryRun) return;
+
+  todo.forEach(function (n) {
+    var range = glance.getRange(want[n]);
+    if (existing[n]) existing[n].setRange(range);
+    else ss.setNamedRange(n, range);
+  });
+  SpreadsheetApp.flush(); // names must exist before the formulas that use them
+  glance.getRange(34, 3, 1, 13).setFormulas([balance]);
 }
