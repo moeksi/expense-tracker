@@ -184,6 +184,84 @@ body {
 #toast.ok  { background: var(--green); }
 #toast.err { background: var(--red); }
 #cam-input { display: none; }
+#gallery-input { display: none; }
+
+/* ── Field warnings ── */
+.field-warn { display: none; font-size: 12px; color: var(--red); margin-top: 4px; line-height: 1.4; }
+.field-warn.on { display: block; }
+.field input.invalid { border-color: var(--red); background: #FBEFEF; }
+.model-note { font-size: 11px; color: var(--gray); margin-top: -6px; margin-bottom: 12px; }
+.settings-card textarea {
+  width: 100%; border: 1px solid var(--border); border-radius: var(--rad-sm);
+  padding: 10px 12px; font-size: 13px; font-family: inherit; line-height: 1.5;
+  color: var(--text); background: var(--bg); outline: none; margin-bottom: 8px; resize: vertical;
+}
+/* ── Yearly workbooks ── */
+.wb-row { display: flex; gap: 6px; margin-bottom: 8px; align-items: center; }
+.wb-row input { margin-bottom: 0 !important; }
+.wb-row .wb-year { width: 74px; flex-shrink: 0; }
+.wb-row .wb-url { flex: 1; min-width: 0; }
+.wb-row .wb-del { border: none; background: none; font-size: 18px; color: var(--gray); cursor: pointer; padding: 4px; }
+.wb-add {
+  background: none; border: 1px dashed var(--purple-mid); color: var(--purple); border-radius: var(--rad-sm);
+  padding: 8px 12px; font-size: 13px; font-family: inherit; cursor: pointer; width: 100%;
+}
+/* ── Dialog (stays until a button is tapped) ── */
+#dialog {
+  display: none; position: fixed; inset: 0; z-index: 200;
+  background: rgba(44,44,42,0.45); align-items: center; justify-content: center; padding: 20px;
+}
+#dialog.on { display: flex; }
+.dlg {
+  background: var(--white); border-radius: var(--rad); width: 100%; max-width: 380px;
+  max-height: 85vh; overflow-y: auto; padding: 22px 20px 16px; border-top: 6px solid var(--gray);
+}
+.dlg.ok   { border-top-color: var(--green); }
+.dlg.err  { border-top-color: var(--red); }
+.dlg.warn { border-top-color: #BA7517; }
+.dlg h2 { font-size: 17px; font-weight: 600; margin-bottom: 10px; }
+.dlg.ok h2 { color: var(--green); }
+.dlg.err h2 { color: var(--red); }
+.dlg.warn h2 { color: #8A560F; }
+.dlg-body { font-size: 14px; color: var(--text-s); line-height: 1.5; }
+.dlg-body p { margin-bottom: 8px; }
+.dlg-entry {
+  background: var(--bg); border: 1px solid var(--border); border-radius: var(--rad-sm);
+  padding: 10px 12px; margin: 8px 0; font-size: 13px; color: var(--text);
+}
+.dlg-entry div { display: flex; justify-content: space-between; gap: 10px; padding: 2px 0; }
+.dlg-entry span:first-child { color: var(--gray); flex-shrink: 0; }
+.dlg-entry span:last-child { text-align: right; word-break: break-word; }
+.dlg-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
+.dlg-actions .btn-primary, .dlg-actions .btn-secondary { margin-bottom: 0; }
+/* ── Photo editor ── */
+.ed-tools { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
+.ed-tool {
+  flex: 1; min-width: 60px; padding: 9px 4px; border: 1px solid var(--border);
+  border-radius: var(--rad-sm); background: var(--white); font-size: 12px;
+  font-family: inherit; color: var(--text-s); cursor: pointer; text-align: center;
+}
+.ed-tool .ic { display: block; font-size: 18px; margin-bottom: 2px; }
+.ed-tool.active { background: var(--purple-light); border-color: var(--purple-mid); color: var(--purple); font-weight: 600; }
+.ed-tool:disabled { opacity: 0.4; }
+.ed-stage {
+  background: #2C2C2A; border-radius: var(--rad); padding: 8px;
+  display: flex; align-items: center; justify-content: center; min-height: 200px;
+}
+#ed-view { display: block; touch-action: none; max-width: 100%; }
+.ed-sub {
+  display: none; align-items: center; gap: 10px; margin-top: 10px;
+  background: var(--white); border: 1px solid var(--border); border-radius: var(--rad-sm); padding: 10px 12px;
+  font-size: 13px; color: var(--text-s);
+}
+.ed-sub.on { display: flex; }
+.ed-sub input[type=range] { flex: 1; }
+.ed-sub button {
+  margin-left: auto; background: var(--purple); color: white; border: none;
+  border-radius: 6px; padding: 6px 12px; font-size: 13px; cursor: pointer; font-family: inherit;
+}
+.ed-sub button:disabled { opacity: 0.4; }
+.ed-hint { font-size: 12px; color: var(--text-s); margin-top: 8px; line-height: 1.5; }
 </style>
 </head>
 <body>
@@ -236,13 +314,16 @@ body {
   <div class="content">
     <div class="form-card">
       <h3>AI-extracted — edit anything before logging</h3>
+      <p class="model-note" id="model-note"></p>
       <div class="field">
         <label>Date</label>
-        <input type="text" id="f-date" placeholder="DD/MM/YYYY">
+        <input type="text" id="f-date" placeholder="DD/MM/YYYY" inputmode="numeric">
+        <p class="field-warn" id="w-date"></p>
       </div>
       <div class="field">
         <label>Amount</label>
         <input type="number" id="f-amount" placeholder="0.00" step="0.01">
+        <p class="field-warn" id="w-amount"></p>
       </div>
       <div class="field">
         <label>Description</label>
@@ -250,28 +331,7 @@ body {
       </div>
       <div class="field">
         <label>Category</label>
-        <select id="f-cat">
-          <option>Baby!</option>
-          <option>Coffee Home</option>
-          <option>Coffee Out</option>
-          <option>Communications</option>
-          <option>Debt</option>
-          <option>Dry Cleaning</option>
-          <option>Entertainment</option>
-          <option>Food Dining Out</option>
-          <option>Food Take-Out/Snack</option>
-          <option>Food Work</option>
-          <option>Gifts</option>
-          <option>Groceries</option>
-          <option>Health/medical</option>
-          <option>Home</option>
-          <option>Personal</option>
-          <option>Transportation</option>
-          <option>Travel</option>
-          <option>Utilities</option>
-          <option>Water</option>
-          <option>zOther</option>
-        </select>
+        <select id="f-cat"></select>
       </div>
       <div class="field">
         <label>Payment method</label>
@@ -285,6 +345,39 @@ body {
   <div class="bottom-actions">
     <button class="btn-primary" onclick="logExpense()">✓ Log this expense</button>
     <button class="btn-secondary" onclick="cancelPreview()">Cancel</button>
+  </div>
+</div>
+
+<!-- PHOTO EDITOR -->
+<div class="screen" id="s-editor">
+  <div class="header">
+    <button class="icon-btn" onclick="cancelEditor()" aria-label="Back">←</button>
+    <h1>Edit photo</h1>
+    <div style="width:36px"></div>
+  </div>
+  <div class="content">
+    <div class="ed-tools">
+      <button class="ed-tool" id="t-rotate" onclick="edRotate()"><span class="ic">⟳</span>Rotate</button>
+      <button class="ed-tool" id="t-crop" onclick="edSetMode('crop')"><span class="ic">✂️</span>Crop</button>
+      <button class="ed-tool" id="t-box" onclick="edSetMode('box')"><span class="ic">⬛</span>Hide box</button>
+      <button class="ed-tool" id="t-pen" onclick="edSetMode('pen')"><span class="ic">🖍️</span>Marker</button>
+      <button class="ed-tool" id="t-undo" onclick="edUndo()"><span class="ic">↶</span>Undo</button>
+    </div>
+    <div class="ed-stage" id="ed-stage"><canvas id="ed-view"></canvas></div>
+    <div class="ed-sub" id="sub-crop">
+      <span>Drag over the area to keep</span>
+      <button id="crop-apply" onclick="edApplyCrop()" disabled>Apply crop</button>
+    </div>
+    <div class="ed-sub" id="sub-box"><span>Drag a box over anything confidential. It is filled solid black.</span></div>
+    <div class="ed-sub" id="sub-pen">
+      <span>Size</span>
+      <input type="range" id="pen-size" min="8" max="60" value="24">
+    </div>
+    <p class="ed-hint">Hidden areas are solid black and are burned into the image, so they are never sent to the AI or saved to Drive. The original stays on your phone only.</p>
+  </div>
+  <div class="bottom-actions">
+    <button class="btn-primary" onclick="finishEditor()">Continue →</button>
+    <button class="btn-secondary" onclick="edReset()">Reset all edits</button>
   </div>
 </div>
 
@@ -303,14 +396,20 @@ body {
       <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Get a free key at aistudio.google.com →</a>
     </div>
     <div class="settings-card">
-      <h3>Google Apps Script URL</h3>
-      <p class="hint">The web app endpoint that writes rows to your Google Sheet.</p>
-      <input type="url" id="cfg-url" placeholder="https://script.google.com/macros/s/…">
+      <h3>Yearly workbooks</h3>
+      <p class="hint">One Google Sheet per year. For each year, paste that workbook's Apps Script Web App URL. Each expense goes to the workbook for its month; from 22 Dec 2026, months run from the 22nd, so 22-31 December go to the next year's January.</p>
+      <div id="wb-list"></div>
+      <button class="wb-add" type="button" onclick="addWorkbookRow('', '')">+ Add a year</button>
+    </div>
+    <div class="settings-card">
+      <h3>AI models (fallback order)</h3>
+      <p class="hint">One model name per line. The first is always tried first; the next one is used only if a model is busy, out of free quota or unavailable. Leave empty to use the defaults.</p>
+      <textarea id="cfg-models" rows="4" spellcheck="false" autocapitalize="off"></textarea>
     </div>
     <div class="settings-card">
       <h3>Your expense categories</h3>
       <p class="hint">Matched exactly to your Masterlist sheet:</p>
-      <p class="cat-list">Baby! · Coffee Home · Coffee Out · Communications · Debt · Dry Cleaning · Entertainment · Food Dining Out · Food Take-Out/Snack · Food Work · Gifts · Groceries · Health/medical · Home · Personal · Transportation · Travel · Utilities · Water · zOther</p>
+      <p class="cat-list" id="cat-list"></p>
     </div>
   </div>
   <div class="bottom-actions">
@@ -320,17 +419,50 @@ body {
 
 <div id="loading"><div class="spinner"></div><p id="loading-msg">Processing…</p></div>
 <div id="toast"></div>
+<div id="dialog" role="dialog" aria-modal="true">
+  <div class="dlg" id="dlg">
+    <h2 id="dlg-title"></h2>
+    <div class="dlg-body" id="dlg-body"></div>
+    <div class="dlg-actions" id="dlg-actions"></div>
+  </div>
+</div>
 
 <script>
 // ── Gemini config ─────────────────────────────────────────────────────────────
-const GEMINI_MODEL = 'gemini-2.5-flash';
-const GEMINI_URL   = 'https://generativelanguage.googleapis.com/v1beta/models/' +
-                     GEMINI_MODEL + ':generateContent';
+// Models are tried in this order. The first one is always tried first; the
+// others are only used when a model is busy (503), out of free quota (429),
+// erroring (500/504) or no longer exists (404). Editable in Settings.
+const DEFAULT_MODELS = [
+  'gemini-2.5-flash',
+  'gemini-flash-latest',
+  'gemini-2.5-flash-lite',
+  'gemini-flash-lite-latest'
+];
+const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models/';
+
+// ── Tracking months (must match apps-script/Code.gs) ──────────────────────────
+// From CYCLE_FROM on, a month runs from the 22nd to the 21st: 22 Dec - 21 Jan
+// is "January" of the next year's workbook. Earlier dates use calendar months.
+const CYCLE_START_DAY = 22;
+const CYCLE_FROM      = new Date(2026, 11, 22); // 22 December 2026 (months count from 0)
+const MONTH_NAMES = ['January','February','March','April','May','June',
+                     'July','August','September','October','November','December'];
+function ordinal(n) {
+  const s = (n % 100 >= 11 && n % 100 <= 13) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th');
+  return n + s;
+}
+function budgetMonth(d) {
+  if (d < CYCLE_FROM || d.getDate() < CYCLE_START_DAY) return { year: d.getFullYear(), month: d.getMonth() };
+  return d.getMonth() === 11 ? { year: d.getFullYear() + 1, month: 0 }
+                             : { year: d.getFullYear(), month: d.getMonth() + 1 };
+}
 
 // ── Categories (must match Masterlist exactly) ────────────────────────────────
+// Single source of truth: the preview dropdown and the Settings list are both
+// generated from this array.
 const CATEGORIES = [
   'Baby!', 'Coffee Home', 'Coffee Out', 'Communications', 'Debt',
-  'Dry Cleaning', 'Entertainment', 'Food Dining Out', 'Food Take-Out/Snack',
+  'Dry Cleaning', 'Education', 'Entertainment', 'Food Dining Out', 'Food Take-Out/Snack',
   'Food Work', 'Gifts', 'Groceries', 'Health/medical', 'Home', 'Personal',
   'Transportation', 'Travel', 'Utilities', 'Water', 'zOther'
 ];
@@ -343,6 +475,7 @@ Category guide (choose the best match):
 - "Communications" = phone bill, internet, streaming subscriptions (Netflix, Prime etc.)
 - "Debt" = debt repayments or instalments
 - "Dry Cleaning" = laundry or dry cleaning services
+- "Education" = school or university fees, courses, training, tutoring, books and supplies for studying, exam fees
 - "Entertainment" = movies, games, events, hobbies, in-app purchases
 - "Food Dining Out" = sit-down restaurant meal
 - "Food Take-Out/Snack" = delivery, takeout, snacks, street food, fast food
@@ -367,6 +500,11 @@ document.addEventListener('DOMContentLoaded', () => {
   const d = new Date();
   document.getElementById('today-line').textContent =
     d.toLocaleDateString('en-GB', { weekday:'long', day:'numeric', month:'long', year:'numeric' });
+  const sel = document.getElementById('f-cat');
+  CATEGORIES.forEach(c => { const o = document.createElement('option'); o.textContent = c; sel.appendChild(o); });
+  document.getElementById('cat-list').textContent = CATEGORIES.join(' · ');
+  document.getElementById('f-date').addEventListener('input', () => showDateWarning(false));
+  document.getElementById('f-amount').addEventListener('input', () => setWarn('f-amount', 'w-amount', ''));
   loadSettingsUI();
   refreshBanner();
 });
@@ -375,31 +513,92 @@ document.addEventListener('DOMContentLoaded', () => {
 function go(id) {
   document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
   document.getElementById(id).classList.add('active');
+  window.scrollTo(0, 0);
 }
 
 // ── Settings ──────────────────────────────────────────────────────────────────
 function getCfg() {
-  return { key: localStorage.getItem('exp_key') || '', url: localStorage.getItem('exp_url') || '' };
+  return { key: localStorage.getItem('exp_key') || '', workbooks: getWorkbooks() };
+}
+// Yearly workbooks: { "2026": "https://script.google.com/…", "2027": "…" }
+// The old single URL (exp_url) is copied in once as the current year's
+// workbook. exp_url itself is left in place, so an older version of the app
+// still works if the change is ever rolled back.
+function getWorkbooks() {
+  let map = {};
+  try { map = JSON.parse(localStorage.getItem('exp_urls') || '{}') || {}; } catch (_) { map = {}; }
+  const legacy = localStorage.getItem('exp_url');
+  if (!Object.keys(map).length && legacy) {
+    map[String(new Date().getFullYear())] = legacy;
+    localStorage.setItem('exp_urls', JSON.stringify(map));
+  }
+  return map;
+}
+function urlForYear(y) { return getWorkbooks()[String(y)] || ''; }
+function addWorkbookRow(year, url) {
+  const row = document.createElement('div');
+  row.className = 'wb-row';
+  const y = document.createElement('input');
+  y.className = 'wb-year'; y.type = 'text'; y.inputMode = 'numeric'; y.placeholder = 'Year'; y.value = year;
+  const u = document.createElement('input');
+  u.className = 'wb-url'; u.type = 'url'; u.placeholder = 'https://script.google.com/macros/s/…'; u.value = url;
+  const del = document.createElement('button');
+  del.className = 'wb-del'; del.type = 'button'; del.textContent = '✕'; del.setAttribute('aria-label', 'Remove');
+  del.onclick = () => row.remove();
+  row.append(y, u, del);
+  document.getElementById('wb-list').appendChild(row);
+}
+function readWorkbookRows() {
+  const map = {}, errors = [];
+  document.querySelectorAll('#wb-list .wb-row').forEach(row => {
+    const y = row.querySelector('.wb-year').value.trim();
+    const u = row.querySelector('.wb-url').value.trim();
+    if (!y && !u) return;
+    if (!/^20\d\d$/.test(y)) { errors.push('"' + y + '" is not a year like 2027.'); return; }
+    if (!/^https:\/\/script\.google(usercontent)?\.com\//.test(u)) { errors.push('The URL for ' + y + ' should start with https://script.google.com/'); return; }
+    if (map[y]) { errors.push(y + ' is listed twice.'); return; }
+    map[y] = u;
+  });
+  return { map, errors };
+}
+function getModels() {
+  const list = (localStorage.getItem('exp_models') || '')
+    .split(/[\n,]+/).map(m => m.trim().replace(/^models\//, '')).filter(Boolean);
+  return list.length ? list : DEFAULT_MODELS.slice();
 }
 function loadSettingsUI() {
   const c = getCfg();
   document.getElementById('cfg-key').value = c.key;
-  document.getElementById('cfg-url').value = c.url;
+  document.getElementById('wb-list').replaceChildren();
+  const years = Object.keys(c.workbooks).sort().reverse();
+  years.forEach(y => addWorkbookRow(y, c.workbooks[y]));
+  if (!years.length) addWorkbookRow(String(new Date().getFullYear()), '');
+  document.getElementById('cfg-models').value = getModels().join('\n');
 }
 function saveSettings() {
+  const wb = readWorkbookRows();
+  if (wb.errors.length) {
+    showDialog({ tone: 'err', title: 'Settings not saved', body: wb.errors.map(p),
+                 buttons: [{ label: 'Fix it', primary: true }] });
+    return;
+  }
   localStorage.setItem('exp_key', document.getElementById('cfg-key').value.trim());
-  localStorage.setItem('exp_url', document.getElementById('cfg-url').value.trim());
+  localStorage.setItem('exp_urls', JSON.stringify(wb.map));
+  const models = document.getElementById('cfg-models').value.trim();
+  if (models && models !== DEFAULT_MODELS.join('\n')) localStorage.setItem('exp_models', models);
+  else localStorage.removeItem('exp_models');
+  loadSettingsUI();
   refreshBanner();
   go('s-home');
   toast('Settings saved', 'ok');
 }
 function refreshBanner() {
   const c = getCfg();
-  document.getElementById('setup-banner').style.display = (c.key && c.url) ? 'none' : 'flex';
+  document.getElementById('setup-banner').style.display = (c.key && Object.keys(c.workbooks).length) ? 'none' : 'flex';
 }
 function ready() {
   const c = getCfg();
-  if (!c.key || !c.url) { go('s-settings'); toast('Configure your API keys first', 'err'); return false; }
+  if (!c.key || !Object.keys(c.workbooks).length) { go('s-settings'); toast('Add your Gemini key and a workbook URL first', 'err'); return false; }
   return true;
 }
 
@@ -436,15 +635,8 @@ function compressImage(dataUrl, maxDim, quality) {
 function handleImageFile(file) {
   if (!file) return;
   const reader = new FileReader();
-  reader.onload = async () => {
-    try {
-      const base64 = await compressImage(reader.result, 1600, 0.75);
-      pendingRawInput = { type: 'photo', data: base64 };
-      sendToGemini('photo', base64, null);
-    } catch (err) {
-      toast('Image error: ' + err.message, 'err');
-    }
-  };
+  reader.onload = () => openEditor(reader.result);
+  reader.onerror = () => toast('Image error: could not read file', 'err');
   reader.readAsDataURL(file);
 }
 document.getElementById('cam-input').addEventListener('change', function(e) {
@@ -457,6 +649,238 @@ document.getElementById('gallery-input').addEventListener('change', function(e) 
   e.target.value = '';
   handleImageFile(file);
 });
+
+// ── Photo editor: rotate, crop, hide confidential areas ──────────────────────
+// All edits are applied to a working canvas at (up to) 2000px. Whatever is on
+// that canvas when "Continue" is tapped is exactly what goes to Gemini and to
+// Drive, so blacked-out areas are permanently removed from both.
+const ED_MAX = 2000;
+const ED_HISTORY_MAX = 12;
+const ed = { work: null, original: null, history: [], mode: null, drag: null, cropRect: null, drawing: false, last: null };
+
+function cloneCanvas(src) {
+  const c = document.createElement('canvas');
+  c.width = src.width; c.height = src.height;
+  c.getContext('2d').drawImage(src, 0, 0);
+  return c;
+}
+function openEditor(dataUrl) {
+  const img = new Image();
+  img.onload = () => {
+    const scale = Math.min(1, ED_MAX / Math.max(img.width, img.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.width * scale);
+    c.height = Math.round(img.height * scale);
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); // flatten transparent PNGs
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+    ed.original = c;
+    ed.work = cloneCanvas(c);
+    ed.history = [];
+    ed.cropRect = null;
+    edSetMode(null);
+    go('s-editor');
+    requestAnimationFrame(edRender);
+  };
+  img.onerror = () => toast('Image error: could not open this image', 'err');
+  img.src = dataUrl;
+}
+function edPush() {
+  ed.history.push(cloneCanvas(ed.work));
+  if (ed.history.length > ED_HISTORY_MAX) ed.history.shift();
+  edSyncButtons();
+}
+function edUndo() {
+  if (!ed.history.length) return;
+  ed.work = ed.history.pop();
+  ed.cropRect = null;
+  edSyncButtons();
+  edRender();
+}
+function edReset() {
+  if (!ed.original) return;
+  ed.work = cloneCanvas(ed.original);
+  ed.history = [];
+  ed.cropRect = null;
+  edSetMode(null);
+  edRender();
+}
+function edSyncButtons() {
+  document.getElementById('t-undo').disabled = !ed.history.length;
+  document.getElementById('crop-apply').disabled = !ed.cropRect;
+}
+function edSetMode(mode) {
+  ed.mode = (ed.mode === mode) ? null : mode; // tapping the active tool turns it off
+  ed.cropRect = null;
+  ['crop', 'box', 'pen'].forEach(m => {
+    document.getElementById('t-' + m).classList.toggle('active', ed.mode === m);
+    document.getElementById('sub-' + m).classList.toggle('on', ed.mode === m);
+  });
+  edSyncButtons();
+  edRender();
+}
+function edRotate() {
+  edPush();
+  const src = ed.work;
+  const c = document.createElement('canvas');
+  c.width = src.height; c.height = src.width;
+  const ctx = c.getContext('2d');
+  ctx.translate(c.width, 0);
+  ctx.rotate(Math.PI / 2);
+  ctx.drawImage(src, 0, 0);
+  ed.work = c;
+  ed.cropRect = null;
+  edSyncButtons();
+  edRender();
+}
+function edApplyCrop() {
+  const r = ed.cropRect;
+  if (!r) return;
+  edPush();
+  const c = document.createElement('canvas');
+  c.width = r.w; c.height = r.h;
+  c.getContext('2d').drawImage(ed.work, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h);
+  ed.work = c;
+  ed.cropRect = null;
+  edSetMode('crop'); // toggles crop mode off
+  edRender();
+}
+// Draws the working image into the on-screen canvas, scaled to fit, plus the
+// crop selection or box being dragged.
+function edRender() {
+  const view = document.getElementById('ed-view');
+  if (!ed.work || !view.offsetParent) return;
+  const stage = document.getElementById('ed-stage');
+  const maxW = stage.clientWidth - 16;
+  const maxH = Math.max(220, window.innerHeight * 0.58);
+  const scale = Math.min(maxW / ed.work.width, maxH / ed.work.height);
+  const cssW = Math.max(1, Math.floor(ed.work.width * scale));
+  const cssH = Math.max(1, Math.floor(ed.work.height * scale));
+  const dpr = window.devicePixelRatio || 1;
+  view.style.width = cssW + 'px';
+  view.style.height = cssH + 'px';
+  view.width = Math.round(cssW * dpr);
+  view.height = Math.round(cssH * dpr);
+  const ctx = view.getContext('2d');
+  ctx.drawImage(ed.work, 0, 0, view.width, view.height);
+
+  const r = ed.mode === 'crop' ? ed.cropRect : (ed.mode === 'box' ? ed.drag : null);
+  if (r && r.w > 0 && r.h > 0) {
+    const k = view.width / ed.work.width;
+    const x = r.x * k, y = r.y * k, w = r.w * k, h = r.h * k;
+    if (ed.mode === 'crop') {
+      ctx.fillStyle = 'rgba(0,0,0,0.55)';
+      ctx.fillRect(0, 0, view.width, y);
+      ctx.fillRect(0, y + h, view.width, view.height - y - h);
+      ctx.fillRect(0, y, x, h);
+      ctx.fillRect(x + w, y, view.width - x - w, h);
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 2 * dpr;
+      ctx.strokeRect(x, y, w, h);
+    } else {
+      ctx.fillStyle = '#000';
+      ctx.fillRect(x, y, w, h);
+    }
+  }
+}
+window.addEventListener('resize', () => requestAnimationFrame(edRender));
+
+function edPoint(e) {
+  const view = document.getElementById('ed-view');
+  const b = view.getBoundingClientRect();
+  return {
+    x: Math.max(0, Math.min(ed.work.width,  (e.clientX - b.left) / b.width  * ed.work.width)),
+    y: Math.max(0, Math.min(ed.work.height, (e.clientY - b.top)  / b.height * ed.work.height)),
+    k: ed.work.width / b.width // image pixels per screen pixel
+  };
+}
+function rectFrom(a, b) {
+  const x = Math.round(Math.min(a.x, b.x)), y = Math.round(Math.min(a.y, b.y));
+  return { x, y, w: Math.round(Math.abs(a.x - b.x)), h: Math.round(Math.abs(a.y - b.y)) };
+}
+function edPenTo(p) {
+  const ctx = ed.work.getContext('2d');
+  ctx.globalAlpha = 1;             // fully opaque: nothing underneath can show through
+  ctx.strokeStyle = '#000';
+  ctx.fillStyle = '#000';
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = Number(document.getElementById('pen-size').value) * p.k;
+  ctx.beginPath();
+  if (ed.last) { ctx.moveTo(ed.last.x, ed.last.y); ctx.lineTo(p.x, p.y); ctx.stroke(); }
+  else { ctx.arc(p.x, p.y, ctx.lineWidth / 2, 0, Math.PI * 2); ctx.fill(); }
+  ed.last = p;
+}
+(function wireEditorPointer() {
+  const view = document.getElementById('ed-view');
+  view.addEventListener('pointerdown', e => {
+    if (!ed.mode || !ed.work) return;
+    e.preventDefault();
+    view.setPointerCapture(e.pointerId);
+    const p = edPoint(e);
+    ed.drawing = true;
+    if (ed.mode === 'pen') { edPush(); ed.last = null; edPenTo(p); edRender(); }
+    else { ed.drag = { start: p, x: p.x, y: p.y, w: 0, h: 0 }; }
+  });
+  view.addEventListener('pointermove', e => {
+    if (!ed.drawing) return;
+    e.preventDefault();
+    const p = edPoint(e);
+    if (ed.mode === 'pen') { edPenTo(p); }
+    else {
+      ed.drag = Object.assign(rectFrom(ed.drag.start, p), { start: ed.drag.start });
+      if (ed.mode === 'crop') ed.cropRect = ed.drag;
+    }
+    edRender();
+  });
+  const end = () => {
+    if (!ed.drawing) return;
+    ed.drawing = false;
+    ed.last = null;
+    const r = ed.drag;
+    ed.drag = null;
+    if (ed.mode === 'box' && r && r.w > 3 && r.h > 3) {
+      edPush();
+      const ctx = ed.work.getContext('2d');
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#000';
+      ctx.fillRect(r.x, r.y, r.w, r.h);
+    }
+    if (ed.mode === 'crop') ed.cropRect = (r && r.w > 20 && r.h > 20) ? r : null;
+    edSyncButtons();
+    edRender();
+  };
+  view.addEventListener('pointerup', end);
+  view.addEventListener('pointercancel', end);
+})();
+
+function cancelEditor() {
+  ed.work = ed.original = null;
+  ed.history = [];
+  go('s-home');
+}
+async function finishEditor() {
+  if (!ed.work) return;
+  if (ed.mode === 'crop' && ed.cropRect) {
+    const choice = await showDialog({
+      tone: 'warn', title: 'Apply the crop?',
+      body: [p('You selected an area but did not tap "Apply crop".')],
+      buttons: [{ label: 'Apply crop and continue', value: 'apply', primary: true },
+                { label: 'Continue without cropping', value: 'skip' }]
+    });
+    if (choice === 'apply') edApplyCrop();
+  }
+  try {
+    const base64 = await compressImage(ed.work.toDataURL('image/jpeg', 0.92), 1600, 0.75);
+    ed.work = ed.original = null;
+    ed.history = [];
+    pendingRawInput = { type: 'photo', data: base64 };
+    go('s-home');
+    sendToGemini('photo', base64, null);
+  } catch (err) {
+    toast('Image error: ' + err.message, 'err');
+  }
+}
 
 // ── Voice ─────────────────────────────────────────────────────────────────────
 let voiceTranscript = '';
@@ -553,12 +977,112 @@ document.getElementById('txt').addEventListener('keydown', e => {
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submitText(); }
 });
 
-// ── Gemini API ────────────────────────────────────────────────────────────────
+// Returns the text inside quotation marks, exactly as typed, or '' if none.
+// Supports "straight", “curly”, «Arabic/French» and „German“ quotes. Several
+// quoted parts are joined with ", ". Single quotes are ignored on purpose so
+// apostrophes (e.g. McDonald's) are not mistaken for quotes.
+function extractQuoted(text) {
+  const re = /"([^"]+)"|“([^”"]+)”|«([^»]+)»|„([^“”]+)[“”]/g;
+  const parts = [];
+  let m;
+  while ((m = re.exec(text)) !== null) {
+    const v = (m[1] || m[2] || m[3] || m[4] || '').trim();
+    if (v) parts.push(v);
+  }
+  return parts.join(', ');
+}
+
+// ── Gemini API (with model fallback) ──────────────────────────────────────────
+class GeminiError extends Error {
+  constructor(message, { status = 0, retryable = false, nextModel = false } = {}) {
+    super(message);
+    this.status = status;
+    this.retryable = retryable; // worth retrying / falling back (busy, quota, server error, network)
+    this.nextModel = nextModel; // this model can't serve the request, try another one
+  }
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function callModel(model, key, body) {
+  let res, data;
+  try {
+    res = await fetch(GEMINI_BASE + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(key), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+  } catch (_) {
+    throw new GeminiError('Network error — check your connection', { retryable: true });
+  }
+  try { data = await res.json(); } catch (_) { data = {}; }
+
+  if (!res.ok) {
+    const msg = data.error?.message || 'HTTP ' + res.status;
+    const s = res.status;
+    if (s === 429 || s === 500 || s === 502 || s === 503 || s === 504) {
+      throw new GeminiError(msg, { status: s, retryable: true, nextModel: true });
+    }
+    if (s === 404 || (s === 400 && /model/i.test(msg) && !/api key/i.test(msg))) {
+      throw new GeminiError(msg, { status: s, nextModel: true });
+    }
+    throw new GeminiError(msg, { status: s }); // bad key, permission, malformed request: stop
+  }
+
+  // Clear errors instead of raw JS exceptions for the ways a 200 OK response
+  // can still be unusable. These are model-specific, so fall back on them too.
+  const candidate = data.candidates?.[0];
+  if (!candidate) {
+    const reason = data.promptFeedback?.blockReason;
+    throw new GeminiError(reason ? 'Blocked by Gemini: ' + reason : 'No response from Gemini', { nextModel: !reason });
+  }
+  if (candidate.finishReason && candidate.finishReason !== 'STOP') {
+    throw new GeminiError('Gemini response incomplete (' + candidate.finishReason + ')', { nextModel: true });
+  }
+  const rawText = (candidate.content?.parts || []).map(p => p.text || '').join('');
+  if (!rawText) throw new GeminiError('Empty response from Gemini', { nextModel: true });
+  try {
+    return JSON.parse(rawText.trim().replace(/```json|```/g, '').trim());
+  } catch (_) {
+    throw new GeminiError("Could not understand Gemini's response", { nextModel: true });
+  }
+}
+
+// Tries the models in order. The first model gets one quick retry on a busy /
+// network error (most overloads clear within seconds), then each fallback
+// model gets one attempt. Stops immediately on errors no model can fix
+// (invalid API key, blocked content).
+async function extractWithFallback(parts) {
+  const { key } = getCfg();
+  const models = getModels();
+  const body = { contents: [{ parts }], generationConfig: { responseMimeType: 'application/json' } };
+  const tried = [];
+  for (let i = 0; i < models.length; i++) {
+    const model = models[i];
+    const attempts = i === 0 ? 2 : 1;
+    for (let a = 0; a < attempts; a++) {
+      if (i > 0 || a > 0) loading(true, (a > 0 ? 'Model busy, retrying ' : 'Trying ') + model + '…');
+      try {
+        const parsed = await callModel(model, key, body);
+        return { parsed, model };
+      } catch (err) {
+        if (!(err instanceof GeminiError)) throw err;
+        if (!err.retryable && !err.nextModel) throw err;
+        if (a + 1 < attempts && err.retryable) { await sleep(1500); continue; }
+        tried.push(model + ': ' + err.message);
+        break;
+      }
+    }
+  }
+  const e = new Error('All models failed');
+  e.details = tried;
+  throw e;
+}
+
 async function sendToGemini(type, b64, text) {
   loading(true, type === 'photo' ? 'Reading receipt…' : 'Parsing expense…');
-  const { key } = getCfg();
   const today   = new Date().toLocaleDateString('en-GB');
   const catList = CATEGORIES.join(', ');
+  const quoted  = type === 'text' ? extractQuoted(text) : '';
 
   const instruction = `Today is ${today}.
 ${CATEGORY_HINTS}
@@ -566,7 +1090,6 @@ ${CATEGORY_HINTS}
 Return ONLY a valid JSON object — no markdown, no explanation, no extra text:
 {"date":"DD/MM/YYYY (use today if not visible on receipt)","amount":"number only e.g. 75.50","description":"brief, max 40 chars","category":"one of: ${catList}","payment_method":"Visa or Cash (default Cash if unclear)"}`;
 
-  // Build Gemini request parts
   let parts;
   if (type === 'photo') {
     parts = [
@@ -575,50 +1098,67 @@ Return ONLY a valid JSON object — no markdown, no explanation, no extra text:
     ];
   } else {
     parts = [
-      { text: 'Extract expense information from this message: "' + text + '"\nThe message may be in English or Arabic.\n' + instruction }
+      { text: 'Extract expense information from the message between <<< and >>>. ' +
+              'The message may be in English or Arabic.' +
+              (quoted ? ' If the message contains text in quotation marks, use exactly that text as the description, unchanged.' : '') +
+              '\n<<<\n' + text + '\n>>>\n' + instruction }
     ];
   }
 
   try {
-    const res = await fetch(GEMINI_URL + '?key=' + key, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ contents: [{ parts }] })
-    });
-
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error?.message || 'HTTP ' + res.status);
-
-    // Extract text from Gemini response structure, with clear errors instead
-    // of raw JS exceptions for the ways a 200 OK response can still be unusable
-    const candidate = data.candidates?.[0];
-    if (!candidate) {
-      const reason = data.promptFeedback?.blockReason;
-      throw new Error(reason ? 'Blocked by Gemini: ' + reason : 'No response from Gemini — try again');
-    }
-    if (candidate.finishReason && candidate.finishReason !== 'STOP') {
-      throw new Error('Gemini response incomplete (' + candidate.finishReason + ') — try again');
-    }
-    const rawText = candidate.content?.parts?.[0]?.text;
-    if (!rawText) throw new Error('Empty response from Gemini — try again');
-
-    let parsed;
-    try {
-      parsed = JSON.parse(rawText.trim().replace(/```json|```/g, '').trim());
-    } catch (_) {
-      throw new Error("Could not understand Gemini's response — try again");
-    }
-    showPreview(parsed);
-
-  } catch(err) {
-    toast('Error: ' + err.message, 'err');
+    const { parsed, model } = await extractWithFallback(parts);
+    // Quoted text always wins over the AI's wording, character for character
+    if (quoted) parsed.description = quoted;
+    showPreview(parsed, model);
+  } catch (err) {
+    const body = [p(err.message === 'All models failed'
+      ? 'Every AI model was busy or unavailable. Wait a minute and try again.'
+      : err.message)];
+    if (err.details?.length) body.push(listEl(err.details));
+    showDialog({ tone: 'err', title: 'Could not read the expense', body,
+                 buttons: [{ label: 'OK', primary: true }] });
   } finally {
     loading(false);
   }
 }
 
+// ── Date validation ───────────────────────────────────────────────────────────
+// Accepts D/M/YYYY with / - or . separators. Returns { date, text } with the
+// date normalised to DD/MM/YYYY, or { error } explaining why it is rejected.
+function checkDate(str) {
+  const m = String(str || '').trim().match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})$/);
+  if (!m) return { error: 'Use the format DD/MM/YYYY, for example 05/03/' + new Date().getFullYear() + '.' };
+  const d = +m[1], mo = +m[2], y = +m[3];
+  const date = new Date(y, mo - 1, d);
+  if (date.getFullYear() !== y || date.getMonth() !== mo - 1 || date.getDate() !== d) {
+    return { error: m[0] + ' is not a real calendar date.' };
+  }
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  if (date > today) return { error: m[0] + ' is in the future. Expenses can only be logged up to today.' };
+  const bm = budgetMonth(date);
+  if (!urlForYear(bm.year)) {
+    const why = bm.year !== y ? ' (months run from the ' + ordinal(CYCLE_START_DAY) + ', so it belongs to ' +
+                                MONTH_NAMES[bm.month] + ' ' + bm.year + ')' : '';
+    return { error: 'No workbook is set up for ' + bm.year + why + '. Add its Apps Script URL in Settings > Yearly workbooks, or fix the date.' };
+  }
+  const pad = n => String(n).padStart(2, '0');
+  return { date, bm, text: pad(d) + '/' + pad(mo) + '/' + y };
+}
+function setWarn(inputId, warnId, msg) {
+  document.getElementById(inputId).classList.toggle('invalid', !!msg);
+  const w = document.getElementById(warnId);
+  w.textContent = msg;
+  w.classList.toggle('on', !!msg);
+}
+function showDateWarning(show) {
+  const r = checkDate(document.getElementById('f-date').value);
+  setWarn('f-date', 'w-date', show && r.error ? r.error : '');
+  return r;
+}
+
 // ── Preview ───────────────────────────────────────────────────────────────────
-function showPreview(exp) {
+function showPreview(exp, model) {
   document.getElementById('f-date').value   = exp.date        || new Date().toLocaleDateString('en-GB');
   document.getElementById('f-amount').value = exp.amount      || '';
   document.getElementById('f-desc').value   = exp.description || '';
@@ -626,6 +1166,9 @@ function showPreview(exp) {
   document.querySelectorAll('.pay-btn').forEach(b =>
     b.classList.toggle('active', b.dataset.v === (exp.payment_method || 'Cash'))
   );
+  document.getElementById('model-note').textContent = model ? 'Read by ' + model : '';
+  setWarn('f-amount', 'w-amount', '');
+  showDateWarning(true); // flag a wrong date (e.g. misread year) straight away
   go('s-preview');
 }
 function pickPay(btn) {
@@ -637,16 +1180,123 @@ function cancelPreview() {
   go('s-home');
 }
 
+// ── Local log history (duplicate check fallback) ──────────────────────────────
+// The sheet itself is the real duplicate check (see apps-script/). Until the
+// updated Apps Script is installed, the app falls back to the entries it has
+// logged from this phone.
+const HISTORY_KEY = 'exp_history';
+function getHistory() {
+  try { return JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]'); } catch (_) { return []; }
+}
+function addHistory(exp) {
+  const h = getHistory();
+  h.push({ date: exp.date, amount: exp.amount, description: exp.description,
+           category: exp.category, payment_method: exp.payment_method });
+  localStorage.setItem(HISTORY_KEY, JSON.stringify(h.slice(-300)));
+}
+function localDuplicates(exp) {
+  return getHistory().filter(h => h.date === exp.date && Math.abs(Number(h.amount) - Number(exp.amount)) < 0.005);
+}
+
 // ── Log to Google Sheets ──────────────────────────────────────────────────────
-async function logExpense() {
-  const { url } = getCfg();
-  const exp = {
-    date:           document.getElementById('f-date').value,
-    amount:         document.getElementById('f-amount').value,
+// Posts as text/plain (a "simple" CORS request, no preflight) so the Apps
+// Script's JSON reply can be read. Returns one of:
+//   { status: 'ok', sheet, row }      written and verified in the sheet
+//   { status: 'duplicate', matches }  same date and amount already in the sheet
+//   { status: 'error', message }      the script ran but did not write
+//   { status: 'unconfirmed', reason } sent, but no readable reply (old script)
+//   { status: 'offline' }             definitely not sent
+async function postToSheet(url, payload) {
+  if (navigator.onLine === false) return { status: 'offline' };
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 90000);
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(payload),
+      redirect: 'follow',
+      signal: ctrl.signal
+    });
+    const txt = await res.text();
+    let data = null;
+    try { data = JSON.parse(txt); } catch (_) {}
+    if (data && typeof data.status === 'string') {  // current backend (apps-script/Code.gs)
+      markChecksDuplicates(url);
+      return data;
+    }
+    if (data && data.success === true) {             // older backend: wrote the row, no duplicate check
+      return { status: 'ok', sheet: data.sheet, row: data.row };
+    }
+    if (data && data.success === false) {
+      return { status: 'error', message: data.error || 'The sheet reported an error.' };
+    }
+    return { status: 'unconfirmed', reason: 'The Apps Script did not send back a confirmation.' };
+  } catch (err) {
+    if (navigator.onLine === false) return { status: 'offline' };
+    return { status: 'unconfirmed', reason: err.name === 'AbortError'
+      ? 'The sheet took too long to reply.'
+      : 'The sheet’s reply could not be read.' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Remembers which workbook URLs run the current backend, which checks for
+// duplicates itself. For any other URL the app checks its own history.
+function checksDuplicates(url) {
+  try { return JSON.parse(localStorage.getItem('exp_v2_urls') || '[]').includes(url); } catch (_) { return false; }
+}
+function markChecksDuplicates(url) {
+  if (checksDuplicates(url)) return;
+  let list = [];
+  try { list = JSON.parse(localStorage.getItem('exp_v2_urls') || '[]'); } catch (_) {}
+  list.push(url);
+  localStorage.setItem('exp_v2_urls', JSON.stringify(list));
+}
+
+function readForm() {
+  return {
+    date:           document.getElementById('f-date').value.trim(),
+    amount:         document.getElementById('f-amount').value.trim(),
     description:    document.getElementById('f-desc').value,
     category:       document.getElementById('f-cat').value,
     payment_method: document.querySelector('.pay-btn.active')?.dataset.v || 'Cash'
   };
+}
+
+async function logExpense() {
+  const exp = readForm();
+
+  // 1. Reject wrong dates before anything is sent
+  const d = showDateWarning(true);
+  if (d.error) {
+    await showDialog({ tone: 'err', title: 'Date not accepted', body: [p(d.error), p('Fix the date, then tap Log again.')],
+                       buttons: [{ label: 'Fix the date', primary: true }] });
+    document.getElementById('f-date').focus();
+    return;
+  }
+  exp.date = d.text;
+  document.getElementById('f-date').value = d.text;
+  const year = d.bm.year; // workbook year (pay-cycle aware)
+  const url = urlForYear(year);
+  if (!(Number(exp.amount) > 0)) {
+    setWarn('f-amount', 'w-amount', 'Enter an amount greater than 0.');
+    await showDialog({ tone: 'err', title: 'Amount missing', body: [p('Enter the amount, then tap Log again.')],
+                       buttons: [{ label: 'OK', primary: true }] });
+    document.getElementById('f-amount').focus();
+    return;
+  }
+
+  // 2. Local duplicate check, only while the sheet can't do it itself
+  const sheetChecks = checksDuplicates(url);
+  if (!sheetChecks) {
+    const local = localDuplicates(exp);
+    if (local.length) {
+      const go_ = await confirmDuplicate(local, 'logged from this phone');
+      if (!go_) return;
+    }
+  }
 
   // Attach the original photo or exact wording so it lands in the Raw Input column
   if (pendingRawInput) {
@@ -659,21 +1309,57 @@ async function logExpense() {
     }
   }
 
-  loading(true, 'Logging…');
-  try {
-    await fetch(url, {
-      method: 'POST', mode: 'no-cors',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(exp)
-    });
-    pendingRawInput = null; // Only clear once the log has actually gone through
-    go('s-home');
-    toast('✓ ' + exp.amount + ' — ' + exp.description, 'ok');
-  } catch(err) {
-    toast('Log failed: ' + err.message, 'err');
-  } finally {
+  // 3. Send; the sheet checks for duplicates first and asks before writing
+  let force = !sheetChecks;
+  while (true) {
+    loading(true, 'Logging…');
+    const r = await postToSheet(url, Object.assign({}, exp, { check_duplicates: !force }));
     loading(false);
+
+    if (r.status === 'duplicate' && !force) {
+      if (!(await confirmDuplicate(r.matches || [], 'already in the sheet'))) return;
+      force = true;
+      continue;
+    }
+    if (r.status === 'ok') {
+      addHistory(exp);
+      pendingRawInput = null;
+      go('s-home');
+      const okBody = [p('Saved in the ' + year + ' workbook' + (r.sheet ? ', ' + r.sheet + ' tab' : '') +
+                        (r.row ? ', row ' + r.row : '') + '.'), entryEl(exp)];
+      if (r.warning) { const w = p('⚠ ' + r.warning); w.style.color = 'var(--red)'; okBody.push(w); }
+      await showDialog({ tone: 'ok', title: '✓ Logged successfully', body: okBody,
+        buttons: [{ label: 'OK', primary: true }] });
+      return;
+    }
+    if (r.status === 'unconfirmed') {
+      addHistory(exp);
+      pendingRawInput = null;
+      go('s-home');
+      await showDialog({ tone: 'warn', title: 'Sent, but not confirmed',
+        body: [p(r.reason + ' The entry was most likely saved, but the app cannot prove it.'),
+               entryEl(exp),
+               p('Do not log it again without checking the sheet. Installing the updated Apps Script (see README) turns this into a real confirmation.')],
+        buttons: [{ label: 'OK', primary: true }] });
+      return;
+    }
+    // error / offline: keep the entry on screen so nothing is lost
+    const msg = r.status === 'offline' ? 'Your phone is offline. Nothing was sent.' : (r.message || 'Unknown error from the sheet.');
+    const again = await showDialog({ tone: 'err', title: '✗ Not logged',
+      body: [p(msg), entryEl(exp), p('Your entry is still on screen.')],
+      buttons: [{ label: 'Try again', value: 'retry', primary: true }, { label: 'Back to edit', value: 'edit' }] });
+    if (again !== 'retry') return;
   }
+}
+
+async function confirmDuplicate(matches, where) {
+  const body = [p('An entry with the same date and amount is ' + where + ':')];
+  matches.slice(0, 5).forEach(m => body.push(entryEl(m)));
+  if (matches.length > 5) body.push(p('…and ' + (matches.length - 5) + ' more.'));
+  body.push(p('Log this one anyway?'));
+  const v = await showDialog({ tone: 'warn', title: 'Possible duplicate', body,
+    buttons: [{ label: 'Don’t log', value: 'no', primary: true }, { label: 'Log anyway', value: 'yes' }] });
+  return v === 'yes';
 }
 
 // ── UI helpers ────────────────────────────────────────────────────────────────
@@ -688,6 +1374,52 @@ function toast(msg, type) {
   el.className = 'on ' + (type || '');
   clearTimeout(tTimer);
   tTimer = setTimeout(() => el.className = '', 3200);
+}
+
+// Small DOM builders: user text is always set via textContent, never as HTML
+function p(text) { const el = document.createElement('p'); el.textContent = text; return el; }
+function listEl(items) {
+  const el = document.createElement('div');
+  el.className = 'dlg-entry';
+  items.forEach(t => { const d = document.createElement('div'); d.textContent = t; el.appendChild(d); });
+  return el;
+}
+function entryEl(e) {
+  const el = document.createElement('div');
+  el.className = 'dlg-entry';
+  const rows = [['Date', e.date], ['Amount', e.amount], ['Description', e.description],
+                ['Category', e.category], ['Method', e.payment_method || e.method]];
+  if (e.sheet) rows.push(['Where', e.sheet + (e.row ? ', row ' + e.row : '')]);
+  rows.forEach(([k, v]) => {
+    if (v === undefined || v === null || v === '') return;
+    const r = document.createElement('div');
+    const a = document.createElement('span'); a.textContent = k;
+    const b = document.createElement('span'); b.textContent = String(v);
+    r.append(a, b);
+    el.appendChild(r);
+  });
+  return el;
+}
+
+// Modal that stays on screen until a button is tapped. Resolves with the
+// tapped button's value.
+function showDialog({ tone, title, body = [], buttons = [{ label: 'OK', primary: true }] }) {
+  return new Promise(resolve => {
+    const dlg = document.getElementById('dlg');
+    dlg.className = 'dlg ' + (tone || '');
+    document.getElementById('dlg-title').textContent = title;
+    const b = document.getElementById('dlg-body');
+    b.replaceChildren(...body);
+    const acts = document.getElementById('dlg-actions');
+    acts.replaceChildren(...buttons.map(btn => {
+      const el = document.createElement('button');
+      el.className = btn.primary ? 'btn-primary' : 'btn-secondary';
+      el.textContent = btn.label;
+      el.onclick = () => { document.getElementById('dialog').classList.remove('on'); resolve(btn.value); };
+      return el;
+    }));
+    document.getElementById('dialog').classList.add('on');
+  });
 }
 </script>
 </body>
