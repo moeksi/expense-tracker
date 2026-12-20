@@ -13,6 +13,13 @@
 //      exact wording, in column G ("Raw Input")
 //   5. Re-reads the row and only then replies "ok" to the app
 //
+// PASSPHRASE (version 4): the app sends the passphrase from its Settings with
+// every entry. Set the same word in each workbook's Script Properties:
+//   Apps Script > Project Settings (gear icon) > Script Properties >
+//   Add script property > Property: PASSPHRASE, Value: your word > Save
+// It is never written in this file, so it never reaches the public repository.
+// If no PASSPHRASE is set, entries are still accepted, with a warning.
+//
 // The workbook's year is read from its file name ("2026 Monthly Expenses"
 // -> 2026), so a copy renamed "2027 Monthly Expenses" needs no code change.
 //
@@ -37,7 +44,8 @@ const FIRST_ENTRY_ROW      = 41; // Row where expense entries begin (row 40 is t
 const HEADER_ROW           = 39;
 const RAW_INPUT_COL        = 7;  // Column G
 const RECEIPTS_FOLDER_NAME = 'Expense Receipts';
-const BACKEND_VERSION      = 3;
+const BACKEND_VERSION      = 4;
+const PASSPHRASE_PROPERTY  = 'PASSPHRASE'; // Script Properties key (the value is never in the code)
 
 // ── Pay-cycle months ──────────────────────────────────────────────────────────
 // From CYCLE_FROM on, a "month" runs from the CYCLE_START_DAY to the day before
@@ -61,8 +69,19 @@ function doPost(e) {
   const body = (e && e.postData) ? e.postData.contents : 'no body';
   const lock = LockService.getScriptLock();
   let locked = false;
+  let authorised = false; // until the passphrase is checked, failures are not logged in full
   try {
     const data = JSON.parse(body);
+
+    // ── 0. Passphrase, before anything else is looked at ─────────────────────
+    const expected = getPassphrase_();
+    if (expected && String(data.passphrase || '').trim() !== expected) {
+      logPassphraseRejection_();
+      return reply_({ status: 'error', success: false, code: 'passphrase',
+        message: 'Wrong or missing passphrase. Check Settings > Web App passphrase in the app: ' +
+                 'it must match the PASSPHRASE in this workbook\'s Script Properties.' });
+    }
+    authorised = true;
 
     // ── 1. Check the date. No silent fallback to today: a wrong date is an error
     const expenseDate = parseDmy_(data.date);
@@ -125,11 +144,18 @@ function doPost(e) {
     }
 
     const res = { status: 'ok', success: true, sheet: monthName, row: row, year: year };
-    if (rawWarning) res.warning = rawWarning;
+    const warnings = [];
+    if (rawWarning) warnings.push(rawWarning);
+    if (!expected) warnings.push('No passphrase is set on the ' + year + ' workbook yet, so anyone with its URL can add entries. ' +
+                                 'Add PASSPHRASE in its Script Properties.');
+    if (warnings.length) res.warning = warnings.join(' ');
     return reply_(res);
 
   } catch (err) {
-    logError_(err.toString(), body);
+    // A request that never got past the passphrase (e.g. not even valid JSON)
+    // is treated like a wrong passphrase when one is set: logged at most hourly.
+    if (!authorised && getPassphrase_()) logPassphraseRejection_();
+    else logError_(err.toString(), body);
     return reply_({ status: 'error', success: false, message: err.toString() });
   } finally {
     if (locked) lock.releaseLock();
@@ -140,6 +166,26 @@ function doPost(e) {
 function reject_(message, body) {
   logError_('Rejected: ' + message, body);
   return reply_({ status: 'error', success: false, message: message });
+}
+
+/** The passphrase from Script Properties, or '' if none is set. */
+function getPassphrase_() {
+  try {
+    return String(PropertiesService.getScriptProperties().getProperty(PASSPHRASE_PROPERTY) || '').trim();
+  } catch (_) { return ''; }
+}
+
+/**
+ * Wrong passphrase: noted in the Errors tab at most once an hour, without the
+ * request, so repeated attempts cannot fill the sheet.
+ */
+function logPassphraseRejection_() {
+  try {
+    const cache = CacheService.getScriptCache();
+    if (cache.get('pp_rejected')) return;
+    cache.put('pp_rejected', '1', 3600);
+    logError_('Rejected: wrong or missing passphrase (further attempts in the next hour are not logged)', '(not logged)');
+  } catch (_) {}
 }
 
 function reply_(obj) {
@@ -228,7 +274,8 @@ function writeRawInput_(sheet, row, data, expenseDate) {
     }
     return null;
   } catch (err) {
-    logError_('Raw input write failed: ' + err.toString(), JSON.stringify(data).slice(0, 500));
+    const safe = Object.assign({}, data, { raw_image_data: undefined, passphrase: undefined }); // never log these
+    logError_('Raw input write failed: ' + err.toString(), JSON.stringify(safe).slice(0, 500));
     return 'The expense was saved, but the receipt photo / original wording could not be stored (' + err.message + ').';
   }
 }
@@ -310,6 +357,7 @@ function doGet(e) {
   return reply_({
     status  : 'ok',
     version : BACKEND_VERSION,
+    passphrase: getPassphrase_() ? 'required' : 'not set',
     year    : year,
     yearError: yearError,
     cycle   : cycle,
@@ -495,8 +543,11 @@ function logError_(msg, body) {
       errSheet = ss.insertSheet('Errors');
       errSheet.appendRow(['Timestamp', 'Error', 'Request body']);
     }
-    // Drop the photo data: it is huge and not useful in the log
-    const short = String(body).replace(/"raw_image_data":"[^"]*"/, '"raw_image_data":"(omitted)"').slice(0, 2000);
+    // Drop the photo data (huge, not useful) and never store the passphrase
+    const short = String(body)
+      .replace(/"raw_image_data"\s*:\s*"[^"]*"/, '"raw_image_data":"(omitted)"')
+      .replace(/"passphrase"\s*:\s*"(?:[^"\\]|\\.)*"/g, '"passphrase":"(omitted)"')
+      .slice(0, 2000);
     errSheet.appendRow([new Date().toISOString(), msg, short]);
   } catch (_) {}
 }

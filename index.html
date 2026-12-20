@@ -151,12 +151,12 @@ body {
 }
 .settings-card h3 { font-size: 15px; font-weight: 600; margin-bottom: 4px; }
 .settings-card .hint { font-size: 13px; color: var(--text-s); margin-bottom: 12px; line-height: 1.5; }
-.settings-card input {
+.settings-card input, #dlg-body input {
   width: 100%; border: 1px solid var(--border); border-radius: var(--rad-sm);
   padding: 10px 12px; font-size: 14px; font-family: inherit;
   color: var(--text); background: var(--bg); outline: none; margin-bottom: 8px;
 }
-.settings-card input:focus { border-color: var(--purple-mid); }
+.settings-card input:focus, #dlg-body input:focus { border-color: var(--purple-mid); }
 .settings-card a { color: var(--purple); font-size: 13px; text-decoration: none; }
 .settings-card .cat-list { font-size: 12px; color: var(--text-s); line-height: 2; }
 #loading {
@@ -402,6 +402,11 @@ body {
       <button class="wb-add" type="button" onclick="addWorkbookRow('', '')">+ Add a year</button>
     </div>
     <div class="settings-card">
+      <h3>Web App passphrase</h3>
+      <p class="hint">The secret word set as PASSPHRASE in each workbook's Apps Script (Project Settings &gt; Script Properties). It is sent with every entry, so a workbook URL alone is not enough to add rows. Stored on this device only. Use the same word in every yearly workbook.</p>
+      <input type="password" id="cfg-pass" placeholder="Passphrase" autocomplete="off" autocapitalize="off" spellcheck="false">
+    </div>
+    <div class="settings-card">
       <h3>AI models (fallback order)</h3>
       <p class="hint">One model name per line. The first is always tried first; the next one is used only if a model is busy, out of free quota or unavailable. Leave empty to use the defaults.</p>
       <textarea id="cfg-models" rows="4" spellcheck="false" autocapitalize="off"></textarea>
@@ -520,6 +525,12 @@ function go(id) {
 function getCfg() {
   return { key: localStorage.getItem('exp_key') || '', workbooks: getWorkbooks() };
 }
+// Web App passphrase (checked by Code.gs version 4 against its Script Properties)
+function getPassphrase() { return localStorage.getItem('exp_pass') || ''; }
+function setPassphrase(v) {
+  v = String(v || '').trim();
+  if (v) localStorage.setItem('exp_pass', v); else localStorage.removeItem('exp_pass');
+}
 // Yearly workbooks: { "2026": "https://script.google.com/…", "2027": "…" }
 // The old single URL (exp_url) is copied in once as the current year's
 // workbook. exp_url itself is left in place, so an older version of the app
@@ -569,6 +580,7 @@ function getModels() {
 function loadSettingsUI() {
   const c = getCfg();
   document.getElementById('cfg-key').value = c.key;
+  document.getElementById('cfg-pass').value = getPassphrase();
   document.getElementById('wb-list').replaceChildren();
   const years = Object.keys(c.workbooks).sort().reverse();
   years.forEach(y => addWorkbookRow(y, c.workbooks[y]));
@@ -584,6 +596,7 @@ function saveSettings() {
   }
   localStorage.setItem('exp_key', document.getElementById('cfg-key').value.trim());
   localStorage.setItem('exp_urls', JSON.stringify(wb.map));
+  setPassphrase(document.getElementById('cfg-pass').value);
   const models = document.getElementById('cfg-models').value.trim();
   if (models && models !== DEFAULT_MODELS.join('\n')) localStorage.setItem('exp_models', models);
   else localStorage.removeItem('exp_models');
@@ -1313,8 +1326,24 @@ async function logExpense() {
   let force = !sheetChecks;
   while (true) {
     loading(true, 'Logging…');
-    const r = await postToSheet(url, Object.assign({}, exp, { check_duplicates: !force }));
+    const pass = getPassphrase();
+    const r = await postToSheet(url, Object.assign({}, exp, { check_duplicates: !force }, pass ? { passphrase: pass } : {}));
     loading(false);
+
+    if (r.status === 'error' && r.code === 'passphrase') {
+      // Let the passphrase be fixed right here, without losing the entry on screen
+      const input = document.createElement('input');
+      input.type = 'password'; input.placeholder = 'Passphrase'; input.value = pass;
+      input.autocomplete = 'off'; input.autocapitalize = 'off'; input.spellcheck = false;
+      input.style.marginTop = '8px';
+      const v = await showDialog({ tone: 'err', title: '✗ Not logged: passphrase',
+        body: [p('The ' + year + ' workbook did not accept the passphrase. Nothing was written.'),
+               p('Type the PASSPHRASE from that workbook\'s Script Properties:'), input],
+        buttons: [{ label: 'Save and try again', value: 'retry', primary: true }, { label: 'Back to edit', value: 'edit' }] });
+      if (v !== 'retry') return;
+      setPassphrase(input.value);
+      continue;
+    }
 
     if (r.status === 'duplicate' && !force) {
       if (!(await confirmDuplicate(r.matches || [], 'already in the sheet'))) return;

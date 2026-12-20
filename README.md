@@ -14,6 +14,7 @@ A free, private, single-user expense-tracking Progressive Web App, installed on 
 - **Result that stays on screen:** the success or failure message stays until you tap OK, and only says "Logged successfully" after the sheet confirms the row is there.
 - **Edit before logging:** every entry lands on a preview screen where all fields can be corrected before it's saved.
 - **Raw Input trail:** the original receipt photo (as a Drive link, in `Expense Receipts/<year>`) or the exact wording you typed/said is saved alongside every entry, so you can always check what the AI extracted it from.
+- **Web App passphrase:** each workbook's script can require a secret word (set in its Script Properties, never in the code), which the app sends with every entry from Settings. A leaked Web App URL alone is then not enough to add rows. Until a workbook has one, entries are still accepted and the success message warns about it.
 - **Chronological logging:** entries are inserted into the correct date position in the sheet, not just appended, so logging a forgotten or backdated expense doesn't break the order.
 
 ## Architecture
@@ -38,8 +39,9 @@ flowchart TD
 
 1. **Google Sheet**: have your expense-tracking Sheet ready (12 monthly tabs, headers on row 39, entries starting row 41, columns B:F = Date/Amount/Description/Category/Method).
 2. **Apps Script backend**: open the Sheet → Extensions → Apps Script, replace all code with [`apps-script/Code.gs`](apps-script/Code.gs), and deploy it as a Web App (Execute as: Me, Access: Anyone). Run the one-time `addRawInputHeaders()` function once to add the "Raw Input" header to every monthly tab. To update an existing deployment, use Deploy → Manage deployments → pencil → Version: New version → Deploy (the URL stays the same).
-3. **Gemini API key**: get a free key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey).
-4. **Open the app**: visit this repo's GitHub Pages URL in Chrome on Android, open Settings, and enter your Gemini API key and, under **Yearly workbooks**, each year's Apps Script Web App URL. They are stored only in the phone's browser (`localStorage`), never in this repo.
+3. **Passphrase** (backend version 4 or later): in the Apps Script editor, Project Settings (gear icon) → Script Properties → Add script property → Property `PASSPHRASE`, Value: your secret word → Save script properties. No redeploy is needed. Use the same word in every yearly workbook. Opening the Web App URL in a browser shows `"passphrase":"required"` once it is set.
+4. **Gemini API key**: get a free key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey).
+5. **Open the app**: visit this repo's GitHub Pages URL in Chrome on Android, open Settings, and enter your Gemini API key, the **Web App passphrase**, and, under **Yearly workbooks**, each year's Apps Script Web App URL. They are stored only in the phone's browser (`localStorage`), never in this repo.
 
 ### Starting a new year
 
@@ -47,7 +49,7 @@ Because months run from the 22nd, the new year's workbook is needed from **22 De
 
 1. In Google Drive, make a copy of last year's workbook (right-click → Make a copy) and rename it with the new year, e.g. `2027 Monthly Expenses`. The copy includes its Apps Script code.
 2. In the copy: Extensions → Apps Script → run `previewPrepareNewYear`, check the log, then run `prepareNewYear`. It clears last year's entries (keeping all formulas), renames "2026 at a Glance" to "2027 at a Glance", and lists any cells that still mention last year. It refuses to run on a workbook that already has entries in its own year. It also clears last year's income figures and links the Opening balance to last year's `ClosingBalance` (IMPORTRANGE): open the "at a Glance" tab, tap cell C36 and tap **Allow access** once.
-3. Deploy the copy's script as a new Web App (Deploy → New deployment → Web app, Execute as: Me, Access: Anyone) and authorise it.
+3. Deploy the copy's script as a new Web App (Deploy → New deployment → Web app, Execute as: Me, Access: Anyone) and authorise it. Open the new URL in a browser: it should show the new year and `"passphrase":"required"`. If it says `"not set"`, add `PASSPHRASE` in the copy's Script Properties (Setup step 3).
 4. In the app: Settings → Yearly workbooks → **+ Add a year**, enter the year and the new URL, Save. Keep last year's entry so late entries still reach it.
 5. **Add to home screen**: use Chrome's menu → "Add to Home screen" for one-tap access.
 
@@ -73,6 +75,7 @@ How the Sheet uses the list: the `Masterlist` tab holds the categories in `A3:A2
 - **The month rule lives in two places.** `CYCLE_START_DAY` and `CYCLE_FROM` are set in both `index.html` and `apps-script/Code.gs`. The backend rejects any entry whose month belongs to another year, so a mismatch shows up as an error rather than a wrong row.
 - **Script changes are manual per workbook.** Each yearly workbook has its own copy of `Code.gs`; an update has to be pasted and redeployed in each one that is still in use (normally the current and previous year).
 - **Not an installable PWA yet.** There's no `manifest.json` or service worker, so it works as a browser home-screen shortcut rather than a fully installable app (no offline caching, no custom install prompt). Deferred until the app grows enough to justify it.
+- **The Web App is open to anyone with its URL, unless a passphrase is set.** "Access: Anyone" has no Google login. The passphrase blocks writes from anyone who only has the URL; the health check (opening the URL) still shows the file name and tab names. Wrong-passphrase attempts are noted in the Errors tab at most once an hour, without their content.
 - **Public repo.** Required for free GitHub Pages hosting. No secrets live in the code; the API key and Apps Script URLs are only ever in the phone's local browser storage. Never commit a downloaded copy of a workbook.
 
 ## Not yet built
