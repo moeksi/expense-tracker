@@ -78,6 +78,15 @@ How the Sheet uses the list: the `Masterlist` tab holds the categories in `A3:A2
 - **The Web App is open to anyone with its URL, unless a passphrase is set.** "Access: Anyone" has no Google login. The passphrase blocks writes from anyone who only has the URL; the health check (opening the URL) still shows the file name and tab names. Wrong-passphrase attempts are noted in the Errors tab at most once an hour, without their content.
 - **Public repo.** Required for free GitHub Pages hosting. No secrets live in the code; the API key and Apps Script URLs are only ever in the phone's local browser storage. Never commit a downloaded copy of a workbook.
 
+## Tests
+
+No Google account or phone needed; nothing is sent anywhere.
+
+- `node tests/backend.test.js apps-script/Code.gs`: runs the backend with simulated Google services (passphrase, logging, year check).
+- `node tests/app.test.js index.html`: opens the app in headless Chromium (Playwright) with the Apps Script replies faked (Settings, passphrase dialog, retry).
+
+They cannot check the real Apps Script runtime, GitHub Pages, or the phone's camera and microphone.
+
 ## Not yet built
 
 - **Split-bill entries**: logging one purchase as multiple rows across different categories from a single voice/text/photo input. Discussed but not started; open design question is whether split amounts are stated explicitly or divided manually on the preview screen.
