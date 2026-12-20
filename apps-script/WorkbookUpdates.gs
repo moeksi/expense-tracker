@@ -320,3 +320,102 @@ function wuBalanceNames_(ss, glance, dryRun, log) {
   SpreadsheetApp.flush(); // names must exist before the formulas that use them
   glance.getRange(34, 3, 1, 13).setFormulas([balance]);
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// CHART FIX: make the category charts read every category slot.
+//
+// The 12 "<Month> Summary" doughnuts read B12:B31 / E12:E31 (20 rows), and the
+// "at a Glance" line chart reads rows 6-22, so since Education was added they
+// leave out the last categories. This extends them to all 23 slots
+// (monthly rows 12-34, "at a Glance" rows 6-28), so a category added to the
+// Masterlist later appears in the charts with no further change.
+// Chart type, colours, titles, options and position are kept.
+//
+//   previewChartFixes: lists every chart's current data ranges and the plan.
+//                      Changes nothing.
+//   applyChartFixes:   applies the plan. Running it again is safe.
+//
+// If the "at a Glance" chart then shows empty legend entries for the unused
+// slots, set CF_GLANCE_ALL_SLOTS to false and run applyChartFixes again: the
+// chart then stops at the last category in use.
+// To undo: File > Version history, or rerun with different settings.
+// ─────────────────────────────────────────────────────────────────────────────
+
+var CF_MONTH_FIRST = 12, CF_MONTH_LAST = 34;   // monthly category rows
+var CF_GLANCE_FIRST = 6, CF_GLANCE_LAST = 28;  // "at a Glance" category rows
+var CF_GLANCE_ALL_SLOTS = true;
+
+function previewChartFixes() { runChartFixes_(true); }
+function applyChartFixes()   { runChartFixes_(false); }
+
+function runChartFixes_(dryRun) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var log = [dryRun ? '=== CHARTS PREVIEW: nothing will be changed ===' : '=== CHARTS: APPLYING ==='];
+  ss.getSheets().forEach(function (sh) {
+    var name = sh.getName();
+    var monthly = WU_MONTHS.indexOf(name) !== -1;
+    var glance = /at a glance/i.test(name);
+    if (!monthly && !glance) return;
+
+    var first = monthly ? CF_MONTH_FIRST : CF_GLANCE_FIRST;
+    var last = monthly ? CF_MONTH_LAST : (CF_GLANCE_ALL_SLOTS ? CF_GLANCE_LAST : cfLastUsedRow_(sh));
+
+    sh.getCharts().forEach(function (chart, i) {
+      var ranges = chart.getRanges();
+      var before = ranges.map(function (r) { return r.getA1Notation(); }).join(', ');
+      var label = name + ', chart ' + (i + 1) + ' (' + cfType_(chart) + ', ' + ranges.length + ' range(s))';
+      var plan = cfPlan_(sh, ranges, first, last, glance);
+      if (!plan) { log.push(label + ': ' + before + '  ->  not a category chart, left as is'); return; }
+      var after = plan.map(function (r) { return r.getA1Notation(); }).join(', ');
+      if (after === before) { log.push(label + ': ' + before + '  ->  already covers rows ' + first + '-' + last); return; }
+      log.push(label + ': ' + before + '  ->  ' + (dryRun ? 'would read ' : 'now reads ') + after);
+      if (dryRun) return;
+      var b = chart.modify().clearRanges();
+      plan.forEach(function (r) { b = b.addRange(r); });
+      sh.updateChart(b.build());
+    });
+  });
+  log.forEach(function (l) { Logger.log(l); });
+}
+
+/**
+ * New ranges for a chart, or null if it does not read the category rows.
+ * Block ranges that cover the first category row get their bottom row set to
+ * `last`. If the chart instead has one range per category row (a series per
+ * row), rows are added or removed to match, copying the columns of the
+ * existing per-row ranges. Other ranges (headers, Visa/Cash) are kept.
+ */
+function cfPlan_(sh, ranges, first, last, allowPerRow) {
+  var isBlock = function (r) { return r.getRow() <= first && r.getLastRow() >= first && r.getNumRows() > 1; };
+  var isRowRange = function (r) { return r.getNumRows() === 1 && r.getRow() >= first && r.getRow() <= Math.max(last, CF_GLANCE_LAST); };
+
+  if (ranges.some(isBlock)) {
+    return ranges.map(function (r) {
+      return isBlock(r) ? sh.getRange(r.getRow(), r.getColumn(), last - r.getRow() + 1, r.getNumColumns()) : r;
+    });
+  }
+  if (!allowPerRow) return null;
+  var rowRanges = ranges.filter(isRowRange);
+  if (!rowRanges.length) return null;
+
+  // Columns used on each category row, e.g. A:B (name) and C:N (values)
+  var maxRow = Math.max.apply(null, rowRanges.map(function (r) { return r.getRow(); }));
+  var pattern = rowRanges.filter(function (r) { return r.getRow() === maxRow; });
+  var kept = ranges.filter(function (r) { return !isRowRange(r) || r.getRow() <= last; });
+  for (var row = maxRow + 1; row <= last; row++) {
+    pattern.forEach(function (p) { kept.push(sh.getRange(row, p.getColumn(), 1, p.getNumColumns())); });
+  }
+  return kept;
+}
+
+/** Last "at a Glance" category row that has a name. */
+function cfLastUsedRow_(sh) {
+  var names = sh.getRange(CF_GLANCE_FIRST, 1, CF_GLANCE_LAST - CF_GLANCE_FIRST + 1, 1).getDisplayValues();
+  var lastRow = CF_GLANCE_FIRST;
+  names.forEach(function (n, i) { if (String(n[0]).trim()) lastRow = CF_GLANCE_FIRST + i; });
+  return lastRow;
+}
+
+function cfType_(chart) {
+  try { return String(chart.modify().getChartType()).toLowerCase(); } catch (e) { return 'chart'; }
+}
